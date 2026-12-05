@@ -16,13 +16,26 @@ struct ScrollStitcherTests {
     /// space between paragraphs) where many rows are the same.
     private func pageRow(_ y: Int) -> Row {
         if (y / 25) % 4 == 3 { return Row(repeating: 255, count: width * 4) }
-        return (0..<width).flatMap { x in [UInt8(y % 251), UInt8((y * 7 + x) % 256), UInt8(y / 251 * 50 + 10), 255] }
+        return makeRow { x in (y % 251, (y * 7 + x) % 256, y / 251 * 50 + 10) }
     }
     private func headerRow(_ i: Int) -> Row {
-        (0..<width).flatMap { x in [200, UInt8(i * 10 % 256), UInt8(x * 3), 255] }
+        makeRow { x in (200, i * 10 % 256, x * 3) }
     }
     private func footerRow(_ i: Int) -> Row {
-        (0..<width).flatMap { x in [10, 220, UInt8((i * 13 + x) % 256), 255] }
+        makeRow { x in (10, 220, (i * 13 + x) % 256) }
+    }
+    /// An opaque row whose pixel at `x` has the colour `rgb(x)` (each 0–255).
+    private func makeRow(_ rgb: (Int) -> (Int, Int, Int)) -> Row {
+        var row = Row()
+        row.reserveCapacity(width * 4)
+        for x in 0..<width {
+            let (r, g, b) = rgb(x)
+            row.append(UInt8(r))
+            row.append(UInt8(g))
+            row.append(UInt8(b))
+            row.append(255)
+        }
+        return row
     }
 
     /// The frame shown when the page is scrolled down by `s` rows.
