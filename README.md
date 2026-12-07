@@ -241,6 +241,7 @@ Sources/
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
   StyleLibrary.swift            — recent / pinned shape, balloon, arrow, text and fill styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
+  ThumbnailCache.swift          — library thumbnails kept in ~/Library/Caches/Grabbit, so the editor opens fast
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put
