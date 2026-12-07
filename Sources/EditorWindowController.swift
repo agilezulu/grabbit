@@ -1027,6 +1027,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             if self.grabbitDocument.hasImage {
                 self.applyActiveState()
             }
+            self.annotationOverlay.canvasDidChange()
             if let p = self.loupePoint { self.updateLoupe(at: p) }   // show the new pixels
         }
 

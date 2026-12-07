@@ -3334,6 +3334,12 @@ class AnnotationOverlay: NSView {
         if editingBalloonID != nil { layoutBalloonEditor() }
     }
 
+    /// Call after the canvas changed size (e.g. grew to fit a new balloon), so
+    /// the in-place text editor moves with the balloon.
+    func canvasDidChange() {
+        if editingBalloonID != nil { layoutBalloonEditor() }
+    }
+
     /// Update the selected (or currently edited) balloon's properties.
     func updateSelectedBalloon(shapeType: ShapeType? = nil, fontName: String? = nil,
                                fontSize: CGFloat? = nil, textColor: NSColor? = nil,
