@@ -37,7 +37,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
-- **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture
+- **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture; each image opens fitted to the window, with a margin around it
 - **Export** — Save As PNG/JPEG/TIFF, or copy to clipboard (⌘C)
 - **Library** — every capture is kept in the library folder (set in Settings) with its annotations; the editor's strip shows the latest 30 (also set in Settings), newest on the left, and opens at once however big the library gets
 - **Persistent preferences** — all tool settings and hotkeys are saved across launches
@@ -244,6 +244,7 @@ Sources/
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   ThumbnailCache.swift          — library thumbnails kept in ~/Library/Caches/Grabbit, so the editor opens fast
   EditorStrip.swift             — which images leave the editor's strip when it's full
+  ZoomFit.swift                 — the zoom that fits an image in the window, with a margin
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put

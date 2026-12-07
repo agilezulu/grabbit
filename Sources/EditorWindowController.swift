@@ -1757,28 +1757,15 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// Compute and apply a magnification that fits the image comfortably in the
     /// visible scroll area, capped at 1.0 so we never zoom in past 100%.
     func applyFitZoom() {
-        guard let img = grabbitDocument.currentImage as NSImage?,
-              let scrollView = zoomScroll else { return }
-
-        // image.size is stored in pixels (CaptureSession sets size = pixel dimensions).
-        // NSImageView renders the image at image.size points at magnification=1, so a
-        // 1840px capture occupies 1840pt in the document view. We compute the magnification
-        // needed to fit those points into the visible scroll area.
-        let imgW = img.size.width
-        let imgH = img.size.height
-        guard imgW > 0, imgH > 0 else { return }
-
-        // Use scrollView.frame (reliable after layout) minus the canvas padding.
-        let pad: CGFloat = 32
-        let availW = scrollView.frame.width  - pad * 2
-        let availH = scrollView.frame.height - pad * 2
-        guard availW > 0, availH > 0 else { return }
-
-        // Scale to fit, but never zoom in beyond 100%.
-        let fitMag = min(1.0, min(availW / imgW, availH / imgH))
-        let clampedMag = fitMag.clamped(to: scrollView.minMagnification...scrollView.maxMagnification)
-
-        scrollView.magnification = clampedMag
+        // The image as shown (with its border, if any). image.size is in
+        // pixels (CaptureSession sets size = pixel dimensions), and NSImageView
+        // shows it at that many points at magnification 1.
+        guard let scrollView = zoomScroll,
+              let img = captureView.image ?? grabbitDocument.currentImage as NSImage?,
+              let mag = ZoomFit.magnification(image: img.size, in: scrollView.frame.size,
+                                              range: scrollView.minMagnification...scrollView.maxMagnification)
+        else { return }
+        scrollView.magnification = mag
         updateZoomLabel()
     }
 

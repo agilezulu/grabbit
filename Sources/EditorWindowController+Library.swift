@@ -118,7 +118,7 @@ extension EditorWindowController {
         if currentLibraryIndex >= 0 { currentLibraryIndex += 1 }
 
         addEntryToStrip(document: document, entry: entry, prepend: true)
-        switchToEntry(at: 0, fit: true)
+        switchToEntry(at: 0)
         scrollThumbStripToStart()
         trimStrip()
     }
@@ -147,14 +147,9 @@ extension EditorWindowController {
 
     // MARK: - Switching
 
-    /// Shows the library image at `index`. Keeps the current zoom level unless
-    /// `fit` is set (or nothing was showing), in which case it zooms to fit.
-    func switchToEntry(at index: Int, fit: Bool = false) {
+    /// Shows the library image at `index`, zoomed to fit the window.
+    func switchToEntry(at index: Int) {
         guard index >= 0, index < libraryDocuments.count else { return }
-
-        // Save magnification before stashing so we can restore it after the switch.
-        let savedMagnification: CGFloat? = currentLibraryIndex >= 0 && !fit
-            ? zoomScroll.magnification : nil
 
         if currentLibraryIndex >= 0, currentLibraryIndex != index {
             stashCurrentEntry()
@@ -186,6 +181,7 @@ extension EditorWindowController {
             self.refreshShadow()
             self.annotationOverlay.needsDisplay = true
             if self.grabbitDocument.hasImage { self.applyActiveState() }
+            self.annotationOverlay.canvasDidChange()   // e.g. grown to fit a balloon being typed in
         }
 
         currentLibraryIndex        = index
@@ -207,18 +203,10 @@ extension EditorWindowController {
         refreshShadow()
         if incoming.hasImage { applyActiveState() } else { applyEmptyState() }
 
-        // Keep the zoom level when switching between existing entries; otherwise fit.
+        // Each image opens fitted to the window (the zoom of the last one
+        // means nothing for an image of another size).
         hasAppliedInitialZoom = false
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if let zoom = savedMagnification, zoom > 0.01 {
-                self.zoomScroll.magnification = zoom
-                self.hasAppliedInitialZoom = true
-                self.updateZoomLabel()
-            } else {
-                self.applyFitZoom()
-            }
-        }
+        DispatchQueue.main.async { [weak self] in self?.applyFitZoom() }
     }
 
     // MARK: - Saving (automatic)
