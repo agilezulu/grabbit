@@ -369,6 +369,10 @@ class AnnotationOverlay: NSView {
         case rotating(id: UUID, center: CGPoint, startAngle: CGFloat, origRotation: CGFloat)
     }
     private var dragState: DragState = .none
+    /// A drawing tool was pressed on this item (where): released without
+    /// moving, the press selects it instead of drawing. Cleared once the
+    /// pointer moves away.
+    private var clickPick: (id: UUID, at: CGPoint)?
 
     // Live drag scratch vars — updated each mouseDragged tick, committed at mouseUp.
     private var liveDragArrowStart: CGPoint?
@@ -671,7 +675,7 @@ class AnnotationOverlay: NSView {
            let body = BalloonGeometry.dragOutBody(tip: s, cursor: c, size: newBalloonSize) {
             BalloonGeometry.draw(newBalloonTemplate(rect: .zero), body: body, tips: [s], scale: 1)
         }
-        if case .newStep(let position) = dragState {
+        if case .newStep(let position) = dragState, clickPick == nil {   // not while it may be a click on an item
             let norm = toNorm(position)
             let nextNum = min(99, (document?.stepBadges.map { $0.number }.max() ?? 0) + 1)
             let preview = StepBadge(center: norm, number: nextNum,
@@ -1598,6 +1602,23 @@ class AnnotationOverlay: NSView {
         }
     }
 
+    /// Whether a click (press and release without moving) on an item the tool
+    /// draws over selects that item instead. Dragging from it still draws, so
+    /// a shape or arrow can be drawn over it and a balloon's tail can point at
+    /// it. The Text tool writes over other items, as before.
+    static func selectsOnClick(tool: AnnotationTool) -> Bool {
+        switch tool {
+        case .arrow, .shape, .blur, .highlight, .spotlight, .step, .balloon: return true
+        case .text, .select, .none, .fill, .ocr:                            return false
+        }
+    }
+
+    /// Whether the pointer stayed close enough to where it was pressed for the
+    /// press to count as a click.
+    static func isClick(from start: CGPoint, to end: CGPoint) -> Bool {
+        hypot(end.x - start.x, end.y - start.y) <= 3
+    }
+
     private func grabsOnPress(_ id: UUID, isText: Bool = false) -> Bool {
         Self.grabsOnPress(tool: activeTool, isText: isText,
                           isSelected: selectedAnnotationIDs.contains(id)
@@ -2041,6 +2062,7 @@ class AnnotationOverlay: NSView {
         let loc = convert(event.locationInWindow, from: nil)
         let imgRect = imageDisplayRect
         let mods = event.modifierFlags
+        clickPick = nil
 
         // ── Fill: a click fills the picture under it, even where an annotation
         //    lies over it (only the picture is filled). ───────────────────────────
@@ -2088,6 +2110,11 @@ class AnnotationOverlay: NSView {
         // ── Universal hit-test: clicking any existing annotation always wins,
         //    regardless of which tool is active. ─────────────────────────────────
         if hitTestAndStartDrag(at: loc, clickCount: event.clickCount) { return }
+
+        // A drawing tool pressed on an item it draws over: a click selects the
+        // item (see mouseUp), a drag draws as usual.
+        clickPick = Self.selectsOnClick(tool: activeTool)
+            ? hitAnnotation(at: loc).map { (id: $0, at: loc) } : nil
 
         // Remember what this click is dismissing before clearing it: with the
         // Text tool, the first click away only ends editing / deselects.
@@ -2212,6 +2239,7 @@ class AnnotationOverlay: NSView {
         // Clamp to image bounds so annotations can't be dragged outside.
         let clamped = loc.clamped(to: imgRect)
         let shiftDown = event.modifierFlags.contains(.shift)
+        if let pick = clickPick, !Self.isClick(from: pick.at, to: loc) { clickPick = nil }
 
         switch dragState {
 
@@ -2519,6 +2547,13 @@ class AnnotationOverlay: NSView {
     override func mouseUp(with event: NSEvent) {
         let loc = convert(event.locationInWindow, from: nil)
         let clamped = loc.clamped(to: imageDisplayRect)
+
+        // A click on an item with a drawing tool: select it, draw nothing.
+        var picked: UUID?
+        if let pick = clickPick {
+            clickPick = nil
+            if Self.isClick(from: pick.at, to: loc) { picked = pick.id; dragState = .none }
+        }
 
         switch dragState {
 
@@ -2831,6 +2866,34 @@ class AnnotationOverlay: NSView {
         needsDisplay = true
         // Restore default cursor after drag ends.
         window?.invalidateCursorRects(for: self)
+
+        if let picked { pick(picked) }
+    }
+
+    /// Selects `id` after a click on it with a drawing tool, switching to its
+    /// tool (the Selection tool for an image layer), so the next drag in empty
+    /// space draws with the tool the toolbar now shows.
+    func pick(_ id: UUID) {
+        let tool = tool(of: id)
+        if tool != activeTool { onActivateTool?(tool) }   // clears other selections
+        clearAllSelections()
+        setPrimarySelection(id)
+        needsDisplay = true
+        notifySelection(tool)
+    }
+
+    /// The tool an item belongs to (`.select` for an image layer), for showing
+    /// its properties.
+    private func tool(of id: UUID) -> AnnotationTool {
+        if arrows.contains(where: { $0.id == id })          { return .arrow }
+        if textAnnotations.contains(where: { $0.id == id }) { return .text }
+        if shapes.contains(where: { $0.id == id })          { return .shape }
+        if blurRegions.contains(where: { $0.id == id })     { return .blur }
+        if highlights.contains(where: { $0.id == id })      { return .highlight }
+        if spotlights.contains(where: { $0.id == id })      { return .spotlight }
+        if stepBadges.contains(where: { $0.id == id })      { return .step }
+        if balloons.contains(where: { $0.id == id })        { return .balloon }
+        return .select
     }
 
     // MARK: - Keyboard
