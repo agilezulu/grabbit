@@ -13,8 +13,12 @@ extension EditorWindowController {
     /// Populates the strip from existing library images. For each PNG that has a
     /// .grabbit sidecar, annotations are restored and the thumbnail reflects them.
     /// loadEntries returns newest→oldest so appending produces newest-on-left order.
+    ///
+    /// The thumbnails come afterwards (`fillThumbnails`), so the editor opens
+    /// at once however big the library is.
     func loadExistingLibraryItems(excluding excluded: Set<URL> = []) {
         let entries = LibraryManager.shared.loadEntries(excluding: excluded)
+        var plain: [URL] = [], annotated: [URL] = []
         for entry in entries {
             guard let img = NSImage(contentsOf: entry.libraryURL) else { continue }
             let doc = GrabbitDocument(image: img)
@@ -23,19 +27,53 @@ extension EditorWindowController {
             if let data = LibraryManager.shared.loadSidecar(for: entry.libraryURL) {
                 doc.applyAnnotations(data)
             }
-
-            // Use a rendered composite for the thumbnail when annotations are present.
-            var updatedEntry = entry
             let hasAnnotations = doc.arrows.count + doc.textAnnotations.count +
                 doc.shapes.count + doc.blurRegions.count + doc.highlights.count +
                 doc.spotlights.count + doc.stepBadges.count + doc.balloons.count > 0
-            if hasAnnotations {
-                let rendered = doc.rendered()
-                updatedEntry.thumbnailImage = LibraryManager.shared.makeThumbnail(rendered)
-            }
+            if hasAnnotations { annotated.append(entry.libraryURL) } else { plain.append(entry.libraryURL) }
 
-            addEntryToStrip(document: doc, entry: updatedEntry, prepend: false)
+            addEntryToStrip(document: doc, entry: entry, prepend: false)
         }
+        fillThumbnails(plain: plain, annotated: annotated)
+    }
+
+    /// Makes the strip's thumbnails after it's shown: plain images are read
+    /// small off the main thread; images with annotations are rendered on the
+    /// main thread (drawing needs it), one per turn of the run loop so the
+    /// editor stays usable meanwhile. Both go newest first.
+    private func fillThumbnails(plain: [URL], annotated: [URL]) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Several at once (decoding a PNG is most of the work).
+            DispatchQueue.concurrentPerform(iterations: plain.count) { i in
+                let url = plain[i]
+                guard let thumb = LibraryManager.thumbnail(at: url) else { return }
+                DispatchQueue.main.async { self?.setThumbnail(thumb, for: url, onlyIfMissing: true) }
+            }
+        }
+        func render(from i: Int) {
+            guard i < annotated.count else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let url = annotated[i]
+                if let idx = self.libraryEntries.firstIndex(where: { $0.libraryURL == url }),
+                   idx < self.libraryDocuments.count, self.libraryEntries[idx].thumbnailImage == nil {
+                    let thumb = LibraryManager.shared.makeThumbnail(self.libraryDocuments[idx].rendered())
+                    self.setThumbnail(thumb, for: url, onlyIfMissing: true)
+                }
+                render(from: i + 1)
+            }
+        }
+        render(from: 0)
+    }
+
+    /// Shows `thumb` for the entry at `url`, if it's still in the strip. With
+    /// `onlyIfMissing`, a thumbnail made meanwhile (after an edit) is kept.
+    func setThumbnail(_ thumb: NSImage, for url: URL, onlyIfMissing: Bool = false) {
+        guard let i = libraryEntries.firstIndex(where: { $0.libraryURL == url }),
+              i < thumbCells.count else { return }
+        if onlyIfMissing, libraryEntries[i].thumbnailImage != nil { return }
+        libraryEntries[i].thumbnailImage = thumb
+        thumbCells[i].thumbnail = thumb
     }
 
     /// Adds a new capture (already saved to disk) to the left of the strip and
@@ -203,12 +241,8 @@ extension EditorWindowController {
                 LibraryManager.shared.makeThumbnailCG($0, originalSize: renderedSize)
             }) else { return }
             DispatchQueue.main.async { [weak self] in
-                // Look the entry up again: the strip may have changed meanwhile.
-                guard let self,
-                      let i = self.libraryEntries.firstIndex(where: { $0.libraryURL == url }),
-                      i < self.thumbCells.count else { return }
-                self.libraryEntries[i].thumbnailImage = thumb
-                self.thumbCells[i].thumbnail = thumb
+                // Looked up again: the strip may have changed meanwhile.
+                self?.setThumbnail(thumb, for: url)
             }
         }
     }

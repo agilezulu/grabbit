@@ -101,6 +101,8 @@ class LibraryManager {
     // MARK: - Load
 
     /// Enumerates the library directory and returns entries sorted newest→oldest.
+    /// They have no thumbnails yet: reading every image takes seconds in a big
+    /// library, so the editor fills them in afterwards (`thumbnail(at:)`).
     func loadEntries(excluding excluded: Set<URL> = []) -> [LibraryEntry] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(
@@ -116,13 +118,26 @@ class LibraryManager {
             .compactMap { url -> LibraryEntry? in
                 let res = try? url.resourceValues(forKeys: [.creationDateKey])
                 let date = res?.creationDate ?? Date.distantPast
-                let thumb = NSImage(contentsOf: url).map { makeThumbnail($0) }
-                return LibraryEntry(id: UUID(), libraryURL: url, capturedAt: date, thumbnailImage: thumb)
+                return LibraryEntry(id: UUID(), libraryURL: url, capturedAt: date, thumbnailImage: nil)
             }
             .sorted { $0.capturedAt > $1.capturedAt }
     }
 
     // MARK: - Thumbnail generation
+
+    /// A thumbnail of the image file at `url`, at most `maxSide` pixels on its
+    /// longer side, read with ImageIO (which can downsample while decoding).
+    /// Safe to call off the main thread.
+    static func thumbnail(at url: URL, maxSide: Int = 300) -> NSImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
 
     func makeThumbnail(_ image: NSImage, maxSide: CGFloat = 300) -> NSImage {
         let w = image.size.width, h = image.size.height
