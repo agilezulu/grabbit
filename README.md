@@ -39,6 +39,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
 - **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture
 - **Export** — Save As PNG/JPEG/TIFF, or copy to clipboard (⌘C)
+- **Library** — every capture is kept in the library folder (set in Settings) with its annotations; the editor's strip shows the latest 30 (also set in Settings), newest on the left, and opens at once however big the library gets
 - **Persistent preferences** — all tool settings and hotkeys are saved across launches
 - **Two configurable shortcuts** — change the capture hotkey and the quick-capture hotkey independently in Settings
 
@@ -242,6 +243,7 @@ Sources/
   StyleLibrary.swift            — recent / pinned shape, balloon, arrow, text and fill styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
   ThumbnailCache.swift          — library thumbnails kept in ~/Library/Caches/Grabbit, so the editor opens fast
+  EditorStrip.swift             — which images leave the editor's strip when it's full
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put

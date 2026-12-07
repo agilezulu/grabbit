@@ -34,6 +34,21 @@ class LibraryManager {
 
     var libraryURL: URL { URL(fileURLWithPath: libraryPath) }
 
+    /// How many of the latest images the editor's strip holds (older ones
+    /// stay in the library).
+    var editorStripCount: Int {
+        get {
+            let n = UserDefaults.standard.integer(forKey: Prefs.editorStripCount)
+            return n == 0 ? Self.defaultEditorStripCount : Self.clampedStripCount(n)
+        }
+        set { UserDefaults.standard.set(Self.clampedStripCount(newValue), forKey: Prefs.editorStripCount) }
+    }
+    static let defaultEditorStripCount = 30
+    static let editorStripCountRange = 5...200
+    static func clampedStripCount(_ n: Int) -> Int {
+        min(max(n, editorStripCountRange.lowerBound), editorStripCountRange.upperBound)
+    }
+
     func ensureLibraryDirectory() {
         let url = libraryURL
         guard !FileManager.default.fileExists(atPath: url.path) else { return }

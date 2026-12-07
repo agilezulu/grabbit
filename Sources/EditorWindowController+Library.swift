@@ -14,10 +14,12 @@ extension EditorWindowController {
     /// .grabbit sidecar, annotations are restored and the thumbnail reflects them.
     /// loadEntries returns newest→oldest so appending produces newest-on-left order.
     ///
-    /// The thumbnails come afterwards (`fillThumbnails`), so the editor opens
-    /// at once however big the library is.
+    /// Only the latest `editorStripCount` images are loaded; older ones stay
+    /// in the library. The thumbnails come afterwards (`fillThumbnails`), so
+    /// the editor opens at once however big the library is.
     func loadExistingLibraryItems(excluding excluded: Set<URL> = []) {
-        let entries = LibraryManager.shared.loadEntries(excluding: excluded)
+        let library = LibraryManager.shared.loadEntries(excluding: excluded)
+        let entries = library.prefix(LibraryManager.shared.editorStripCount)
         var annotated = Set<URL>()
         for entry in entries {
             guard let img = NSImage(contentsOf: entry.libraryURL) else { continue }
@@ -34,11 +36,9 @@ extension EditorWindowController {
 
             addEntryToStrip(document: doc, entry: entry, prepend: false)
         }
-        let urls = entries.map(\.libraryURL)
-        fillThumbnails(urls, annotated: annotated)
-        LibraryManager.shared.io.async {
-            ThumbnailCache.shared.prune(keeping: urls + excluded)
-        }
+        fillThumbnails(entries.map(\.libraryURL), annotated: annotated)
+        let all = library.map(\.libraryURL) + excluded   // every image's, not just the strip's
+        LibraryManager.shared.io.async { ThumbnailCache.shared.prune(keeping: all) }
     }
 
     /// Makes the strip's thumbnails after it's shown, newest first. Most come
@@ -120,6 +120,29 @@ extension EditorWindowController {
         addEntryToStrip(document: document, entry: entry, prepend: true)
         switchToEntry(at: 0, fit: true)
         scrollThumbStripToStart()
+        trimStrip()
+    }
+
+    /// Takes the oldest images out of the strip while it holds more than
+    /// `editorStripCount` (after a capture, or when the setting goes down).
+    /// They're saved first and stay in the library; the one being edited stays.
+    func trimStrip() {
+        let drop = EditorStrip.overflow(count: libraryDocuments.count,
+                                        limit: LibraryManager.shared.editorStripCount,
+                                        keeping: [currentLibraryIndex])
+        guard !drop.isEmpty else { return }
+        for i in drop where i < libraryDocuments.count && i < thumbCells.count {
+            persistEntry(at: i, thumbnail: true)   // only writes if it has changes
+            let cell = thumbCells[i]
+            thumbStack.removeArrangedSubview(cell)
+            cell.removeFromSuperview()
+            libraryDocuments.remove(at: i)
+            libraryEntries.remove(at: i)
+            thumbCells.remove(at: i)
+            selectedIndices = Set(selectedIndices.compactMap { $0 == i ? nil : $0 > i ? $0 - 1 : $0 })
+            if i < currentLibraryIndex { currentLibraryIndex -= 1 }
+        }
+        refreshThumbSelectionHighlights()
     }
 
     // MARK: - Switching
