@@ -22,16 +22,7 @@ extension EditorWindowController {
         let entries = library.prefix(LibraryManager.shared.editorStripCount)
         var annotated = Set<URL>()
         for entry in entries {
-            guard let img = NSImage(contentsOf: entry.libraryURL) else { continue }
-            let doc = GrabbitDocument(image: img)
-
-            // Restore annotations from sidecar if one exists.
-            if let data = LibraryManager.shared.loadSidecar(for: entry.libraryURL) {
-                doc.applyAnnotations(data)
-            }
-            let hasAnnotations = doc.arrows.count + doc.textAnnotations.count +
-                doc.shapes.count + doc.blurRegions.count + doc.highlights.count +
-                doc.spotlights.count + doc.stepBadges.count + doc.balloons.count > 0
+            guard let (doc, hasAnnotations) = Self.loadLibraryDocument(entry.libraryURL) else { continue }
             if hasAnnotations { annotated.insert(entry.libraryURL) }
 
             addEntryToStrip(document: doc, entry: entry, prepend: false)
@@ -46,7 +37,7 @@ extension EditorWindowController {
     /// read small off the main thread; images with annotations are rendered on
     /// the main thread (drawing needs it), one per turn of the run loop so the
     /// editor stays usable meanwhile.
-    private func fillThumbnails(_ urls: [URL], annotated: Set<URL>) {
+    func fillThumbnails(_ urls: [URL], annotated: Set<URL>) {
         let cache = ThumbnailCache.shared
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var needsRender = [Bool](repeating: false, count: urls.count)
@@ -99,6 +90,7 @@ extension EditorWindowController {
         if onlyIfMissing, libraryEntries[i].thumbnailImage != nil { return }
         libraryEntries[i].thumbnailImage = thumb
         thumbCells[i].thumbnail = thumb
+        NotificationCenter.default.post(name: .grabbitThumbnailChanged, object: url, userInfo: ["thumbnail": thumb])
     }
 
     /// Adds a new capture (already saved to disk) to the left of the strip and
@@ -121,6 +113,54 @@ extension EditorWindowController {
         switchToEntry(at: 0)
         scrollThumbStripToStart()
         trimStrip()
+        NotificationCenter.default.post(name: .grabbitLibraryChanged, object: nil)
+    }
+
+    /// The images in the strip now.
+    var stripURLs: Set<URL> { Set(libraryEntries.map(\.libraryURL)) }
+
+    /// Shows the library image at `url` in the editor (opening it if needed):
+    /// switches to it if it's in the strip, else brings it in at the left.
+    static func openLibraryImage(_ url: URL) {
+        if shared == nil { showEmpty() }
+        guard let editor = shared else { return }
+        editor.bringIntoStrip(url)
+        editor.window?.makeKeyAndOrderFront(nil)
+        activateApp()
+    }
+
+    func bringIntoStrip(_ url: URL) {
+        if let i = libraryEntries.firstIndex(where: { $0.libraryURL == url }) {
+            switchToEntry(at: i)
+            return
+        }
+        guard let (doc, annotated) = Self.loadLibraryDocument(url) else { return }
+        let date = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+        let entry = LibraryEntry(id: UUID(), libraryURL: url, capturedAt: date, thumbnailImage: nil)
+        if currentLibraryIndex >= 0 { currentLibraryIndex += 1 }
+        addEntryToStrip(document: doc, entry: entry, prepend: true)
+        switchToEntry(at: 0)
+        scrollThumbStripToStart()
+        fillThumbnails([url], annotated: annotated ? [url] : [])
+        trimStrip()
+    }
+
+    /// Images deleted elsewhere (the Library window): out of the strip too.
+    func forgetLibraryImages(_ urls: [URL]) {
+        let gone = Set(urls)
+        removeFromStrip(libraryEntries.indices.filter { gone.contains(libraryEntries[$0].libraryURL) })
+    }
+
+    /// A library image and its annotations as a document, and whether it has
+    /// any annotations.
+    static func loadLibraryDocument(_ url: URL) -> (GrabbitDocument, Bool)? {
+        guard let img = NSImage(contentsOf: url) else { return nil }
+        let doc = GrabbitDocument(image: img)
+        if let data = LibraryManager.shared.loadSidecar(for: url) { doc.applyAnnotations(data) }
+        let annotated = doc.arrows.count + doc.textAnnotations.count +
+            doc.shapes.count + doc.blurRegions.count + doc.highlights.count +
+            doc.spotlights.count + doc.stepBadges.count + doc.balloons.count > 0
+        return (doc, annotated)
     }
 
     /// Takes the oldest images out of the strip while it holds more than
@@ -462,21 +502,19 @@ extension EditorWindowController {
             guard idx >= 0, idx < libraryEntries.count else { return nil }
             return libraryEntries[idx].libraryURL
         }
+        LibraryManager.shared.deleteImages(urlsToRemove)
+        removeFromStrip(indices)
+    }
 
-        LibraryManager.shared.io.async {   // after any save still in flight
-            for url in urlsToRemove {
-                try? FileManager.default.removeItem(at: url)
-                ThumbnailCache.shared.remove(for: url)
-                let sidecar = LibraryManager.shared.sidecarURL(for: url)
-                try? FileManager.default.removeItem(at: sidecar)
-            }
-        }
-
-        let activeWasDeleted = selectedIndices.contains(currentLibraryIndex)
-        let pivot = indices.last ?? 0   // smallest deleted index — used to pick a fallback
+    /// Takes the entries at `indices` out of the strip (not off the disk),
+    /// switching to a neighbour if the one being edited goes.
+    func removeFromStrip(_ indices: [Int]) {
+        let indices = Set(indices).filter { $0 >= 0 && $0 < thumbCells.count && $0 < libraryDocuments.count }
+            .sorted(by: >)
+        guard let pivot = indices.last else { return }   // the smallest, to pick a neighbour
+        let activeWasRemoved = indices.contains(currentLibraryIndex)
 
         for idx in indices {
-            guard idx >= 0, idx < thumbCells.count else { continue }
             let cell = thumbCells[idx]
             thumbStack.removeArrangedSubview(cell)
             cell.removeFromSuperview()
@@ -484,24 +522,26 @@ extension EditorWindowController {
             libraryEntries.remove(at: idx)
             thumbCells.remove(at: idx)
         }
-
-        selectedIndices.removeAll()
+        selectedIndices = Set(selectedIndices.compactMap { i in
+            indices.contains(i) ? nil : i - indices.filter { $0 < i }.count
+        })
 
         if libraryDocuments.isEmpty {
             currentLibraryIndex = -1
+            selectedIndices.removeAll()
             applyEmptyState()
             return
         }
 
-        if activeWasDeleted {
+        if activeWasRemoved {
             currentLibraryIndex = -1
             switchToEntry(at: min(pivot, libraryDocuments.count - 1))
         } else {
             // Active entry survived — shift its index down by the number of
-            // deleted slots that preceded it.
-            let removedBefore = indices.filter { $0 < currentLibraryIndex }.count
-            currentLibraryIndex -= removedBefore
+            // removed slots that preceded it.
+            currentLibraryIndex -= indices.filter { $0 < currentLibraryIndex }.count
             updateThumbSelection(selectedIndex: currentLibraryIndex)
+            refreshThumbSelectionHighlights()
             if grabbitDocument.hasImage {
                 refreshBaseImage()
                 refreshShadow()
@@ -527,13 +567,7 @@ extension EditorWindowController {
         let entry = libraryEntries[index]
         let cell  = thumbCells[index]
 
-        LibraryManager.shared.io.async {   // after any save still in flight
-            try? FileManager.default.removeItem(at: entry.libraryURL)
-            ThumbnailCache.shared.remove(for: entry.libraryURL)
-            // Also remove the annotation sidecar if one exists.
-            let sidecarURL = LibraryManager.shared.sidecarURL(for: entry.libraryURL)
-            try? FileManager.default.removeItem(at: sidecarURL)
-        }
+        LibraryManager.shared.deleteImages([entry.libraryURL])
 
         thumbStack.removeArrangedSubview(cell)
         cell.removeFromSuperview()

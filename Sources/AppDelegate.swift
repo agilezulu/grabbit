@@ -51,6 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o")
         fileMenu.addItem(withTitle: "New from Clipboard", action: #selector(newFromClipboard), keyEquivalent: "n")
+        fileMenu.addItem(withTitle: "Library…", action: #selector(showLibrary), keyEquivalent: "l")
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Image", action: Selector(("closeImage:")), keyEquivalent: "w")
         fileMenu.addItem(.separator())
@@ -156,6 +157,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Editor", action: #selector(openEditor), keyEquivalent: "")
+        menu.addItem(withTitle: "Library…", action: #selector(showLibrary), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(.separator())
@@ -277,6 +279,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SettingsWindowControllerDele
 
     @objc func openEditor() {
         EditorWindowController.showEmpty()
+    }
+
+    @objc func showLibrary() {
+        LibraryWindowController.show()
     }
 
     @objc func openFile() {

@@ -139,6 +139,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var toolShortcuts = ToolShortcutsConfig.load()
     private var toolShortcutMonitor: Any?
     var hasAppliedInitialZoom = false
+    /// Lit while the Library window is open; clicking it opens or closes it.
+    private weak var libraryButton: NSButton?
 
     // MARK: - Show helpers (used by CaptureSession / AppDelegate)
 
@@ -295,6 +297,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         stepBtn.toolTip       = "Place numbered step badges (click to place, auto-numbered)"
         balloonBtn.toolTip    = "Speech / callout balloon with text and draggable tails"
 
+        // Library: opens the Library window. A plain button (not a tool), at
+        // the left, outside the tool row so it never moves into the "»" menu.
+        let libraryBtn = makeToolButton("Library", symbol: "photo.on.rectangle.angled")
+        libraryBtn.toolTip = "Show or hide every image in the library (⌘L shows it)"
+
         // Buttons that don't fit move into a "»" menu at the end of the row.
         let toolsStack = OverflowToolbar(buttons: [
             selectBtn, shapeBtn, balloonBtn, arrowBtn, textBtn, fillBtn, highlightBtn, stepBtn,
@@ -357,7 +364,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
         let tbH: CGFloat = 58
         cv.addSubview(toolbarBg); cv.addSubview(toolbarSep)
-        cv.addSubview(zs); cv.addSubview(toolsStack); cv.addSubview(zoomStack)
+        cv.addSubview(zs); cv.addSubview(toolsStack); cv.addSubview(zoomStack); cv.addSubview(libraryBtn)
         cv.addSubview(thumbBg); cv.addSubview(thumbSep); cv.addSubview(tScroll)
 
         NSLayoutConstraint.activate([
@@ -384,7 +391,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             thumbBg.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
             thumbBg.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
             thumbBg.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
-            toolsStack.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 12),
+            libraryBtn.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 12),
+            libraryBtn.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),
+            libraryBtn.heightAnchor.constraint(equalToConstant: toolsStack.buttonHeight),
+            libraryBtn.widthAnchor.constraint(equalToConstant: max(56, ceil(libraryBtn.fittingSize.width) + 10)),
+            toolsStack.leadingAnchor.constraint(equalTo: libraryBtn.trailingAnchor, constant: 12),
             toolsStack.trailingAnchor.constraint(equalTo: zoomStack.leadingAnchor, constant: -12),
             toolsStack.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),
             zoomStack.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -12),
@@ -707,6 +718,11 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
 
         // ── Wire targets ─────────────────────────────────────────────────────────
+        libraryBtn.target   = self; libraryBtn.action   = #selector(toggleLibrary(_:))
+        libraryButton = libraryBtn
+        libraryBtn.state = LibraryWindowController.isOpen ? .on : .off
+        NotificationCenter.default.addObserver(self, selector: #selector(libraryWindowChanged(_:)),
+                                               name: .grabbitLibraryWindowChanged, object: nil)
         arrowBtn.target     = self; arrowBtn.action     = #selector(toggleArrowTool(_:))
         textBtn.target      = self; textBtn.action      = #selector(toggleTextTool(_:))
         shapeBtn.target     = self; shapeBtn.action     = #selector(toggleShapeTool(_:))
@@ -1075,6 +1091,21 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     required init?(coder: NSCoder) { fatalError() }
 
     // MARK: - Tool actions
+
+    @objc private func toggleLibrary(_ sender: Any?) {
+        if LibraryWindowController.isOpen { LibraryWindowController.hide() } else { LibraryWindowController.show() }
+        libraryWindowChanged(nil)
+    }
+
+    @objc private func libraryWindowChanged(_ note: Notification?) {
+        libraryButton?.state = LibraryWindowController.isOpen ? .on : .off
+    }
+
+    /// "Grabbit — Editor", rather than the document's "Untitled": the window
+    /// shows one library image after another.
+    override func windowTitle(forDocumentDisplayName displayName: String) -> String {
+        "Grabbit — Editor"
+    }
 
     @objc private func toggleArrowTool(_ sender: NSButton) {
         if sender.state == .on {

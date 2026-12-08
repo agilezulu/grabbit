@@ -11,6 +11,15 @@ struct LibraryEntry {
     var thumbnailImage: NSImage?
 }
 
+extension Notification.Name {
+    /// Images were added to or deleted from the library.
+    static let grabbitLibraryChanged = Notification.Name("GrabbitLibraryChanged")
+    /// A library image has a new thumbnail: `object` is its URL, `userInfo["thumbnail"]` the image.
+    static let grabbitThumbnailChanged = Notification.Name("GrabbitThumbnailChanged")
+    /// The Library window opened or closed.
+    static let grabbitLibraryWindowChanged = Notification.Name("GrabbitLibraryWindowChanged")
+}
+
 // MARK: - LibraryManager
 
 class LibraryManager {
@@ -114,6 +123,21 @@ class LibraryManager {
     }
 
     // MARK: - Load
+
+    /// Deletes library images with their sidecars and cached thumbnails, on
+    /// the library queue (so after any save still in flight).
+    func deleteImages(_ urls: [URL]) {
+        io.async {
+            for url in urls {
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: self.sidecarURL(for: url))
+                ThumbnailCache.shared.remove(for: url)
+            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .grabbitLibraryChanged, object: nil)
+            }
+        }
+    }
 
     /// Enumerates the library directory and returns entries sorted newest→oldest.
     /// They have no thumbnails yet: reading every image takes seconds in a big

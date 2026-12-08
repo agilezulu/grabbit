@@ -17,7 +17,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Global hotkey capture** — press the shortcut (default ⌥⇧P) from any app to start a region screenshot
 - **Quick Capture** — a second hotkey (default ⌥P) captures a region and copies it straight to the clipboard without opening the editor; sends a system notification on copy
 - **Region selection** — drag to select any area of the screen on a full-screen overlay
-- **File menu** — Open… (⌘O), New from Clipboard (⌘N), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
+- **File menu** — Open… (⌘O), New from Clipboard (⌘N), Library… (⌘L), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
 - **Annotation tools**
   - Arrows — click-drag to draw; drag the tail or tip handle to reposition either end; drag the square middle handle to bend the arrow into a curve; drag the body to move; choose the start head, line (solid, dotted, dashed, dash-dot) and end head; recent styles appear as swatches
   - Text — click to place, double-click to edit inline; configurable font, size, color, and outline; recently used styles one click away, with pinning
@@ -39,7 +39,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
 - **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture; each image opens fitted to the window, with a margin around it
 - **Export** — Save As PNG/JPEG/TIFF, or copy to clipboard (⌘C)
-- **Library** — every capture is kept in the library folder (set in Settings) with its annotations; the editor's strip shows the latest 30 (also set in Settings), newest on the left, and opens at once however big the library gets
+- **Library** — every capture is kept in the library folder (set in Settings) with its annotations; the editor's strip shows the latest 30 (also set in Settings), newest on the left, and opens at once however big the library gets. **Library…** (File menu, ⌘L, the menu bar icon, or the Library button at the left of the editor's toolbar, which stays lit while the window is open and closes it on a second click) shows every image as thumbnails grouped by day: double-click one (or select and press Return) to open it in the editor, bringing it into the strip; right-click to Reveal in Finder or Delete
 - **Persistent preferences** — all tool settings and hotkeys are saved across launches
 - **Two configurable shortcuts** — change the capture hotkey and the quick-capture hotkey independently in Settings
 
@@ -245,6 +245,8 @@ Sources/
   ThumbnailCache.swift          — library thumbnails kept in ~/Library/Caches/Grabbit, so the editor opens fast
   EditorStrip.swift             — which images leave the editor's strip when it's full
   ZoomFit.swift                 — the zoom that fits an image in the window, with a margin
+  LibraryWindowController.swift — the Library window: every image as thumbnails, by day
+  LibraryGrouping.swift         — the Library window's day sections and their titles
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put
