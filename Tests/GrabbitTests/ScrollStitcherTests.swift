@@ -126,6 +126,73 @@ struct ScrollStitcherTests {
         #expect(s.height == 180)
     }
 
+    @Test func aPageDrawnSlightlyDifferentlyEachTimeStillJoins() throws {
+        // Browsers draw the page again as it scrolls: here and there a pixel
+        // comes back a few levels off (anti-aliasing, gradients).
+        func redrawn(_ rows: [Row], seed: UInt64) -> [Row] {
+            var state = seed &* 0x9E3779B97F4A7C15 | 1
+            return rows.map { row in
+                var row = row
+                for i in row.indices where i % 4 != 3 {
+                    state ^= state << 13; state ^= state >> 7; state ^= state << 17
+                    guard state % 4 == 0 else { continue }       // about a quarter of them
+                    let change = Int(state >> 8 % 7) - 3            // -3...3
+                    row[i] = UInt8(max(0, min(255, Int(row[i]) + change)))
+                }
+                return row
+            }
+        }
+        let s = ScrollStitcher()
+        let offsets = [0, 30, 75, 140, 140]
+        let steps = offsets.enumerated().map { i, o in
+            s.add(image(redrawn(frame(o, header: 12, footer: 6), seed: UInt64(i + 1))))
+        }
+        #expect(steps == [.first, .added(rows: 30), .added(rows: 45), .added(rows: 65), .unchanged])
+        let out = try #require(s.result())
+        #expect(out.height == expected(140, header: 12, footer: 6).count)
+    }
+
+    // MARK: A sidebar beside the page
+
+    private let sidebarWidth = 12
+    private let sidebarBackground: [UInt8] = [235, 235, 235, 255]
+
+    /// A sidebar's row `y`: menu items (some detail) every 30 rows, its
+    /// background colour between them.
+    private func sidebarRow(_ y: Int) -> Row {
+        if y % 30 >= 8 { return Array([[UInt8]](repeating: sidebarBackground, count: sidebarWidth).joined()) }
+        return Array((0..<sidebarWidth).map { x in [UInt8(40 + x * 9), 60, UInt8(90 + y % 30 * 5), 255] }.joined())
+    }
+
+    /// The page scrolled down by `s` rows beside a sidebar scrolled by `side`.
+    private func frameWithSidebar(_ s: Int, side: Int, height: Int = 120) -> [Row] {
+        (0..<height).map { sidebarRow(side + $0) + pageRow(s + $0)[(sidebarWidth * 4)...] }
+    }
+
+    /// The page down to `s`, with the sidebar as the first frame showed it and
+    /// its background below.
+    private func expectedWithSidebar(_ s: Int, height: Int = 120) -> [Row] {
+        (0..<(s + height)).map { y in
+            (y < height ? sidebarRow(y) : Array([[UInt8]](repeating: sidebarBackground, count: sidebarWidth).joined()))
+                + pageRow(y)[(sidebarWidth * 4)...]
+        }
+    }
+
+    @Test func aSidebarThatStaysPutAppearsOnce() throws {
+        let s = ScrollStitcher()
+        let steps = [0, 30, 75, 140].map { s.add(image(frameWithSidebar($0, side: 0))) }
+        #expect(steps == [.first, .added(rows: 30), .added(rows: 45), .added(rows: 65)])
+        #expect(rows(of: try #require(s.result())) == expectedWithSidebar(140))
+    }
+
+    @Test func aSidebarThatDriftsWhileThePageScrollsIsLeftOut() throws {
+        // The window scrolls a little and the page inside it a lot more.
+        let s = ScrollStitcher()
+        let steps = [0, 30, 75, 140].map { s.add(image(frameWithSidebar($0, side: $0 / 3))) }
+        #expect(steps == [.first, .added(rows: 30), .added(rows: 45), .added(rows: 65)])
+        #expect(rows(of: try #require(s.result())) == expectedWithSidebar(140))
+    }
+
     @Test func theScrollBarEdgeIsLeftOutOfTheMatch() throws {
         // A "scroll bar" in the last 4 columns that moves with every frame.
         func withBar(_ rows: [Row], at y: Int) -> [Row] {
