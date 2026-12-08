@@ -60,11 +60,68 @@ struct CanvasTests {
         #expect(doc.currentImage.size == CGSize(width: 220, height: 100))
     }
 
-    @Test func otherAnnotationsDontGrowTheCanvas() {
-        // Only selections (image layers) do; text near an edge mustn't.
+    private func balloon(_ rect: CGRect, tail: CGPoint) -> Balloon {
+        Balloon(rect: rect, shapeType: .roundedRectangle, tails: [tail], text: "", fontName: "Helvetica",
+                fontSize: 16, textColor: .black, borderWeight: 2, borderColor: .red, fillColor: .white, opacity: 1)
+    }
+
+    @Test func aBalloonPastTheTopGrowsTheCanvas() {
+        // The reported case: a balloon above the picture, its tails on it.
         let doc = makeDocument(width: 200, height: 100)
-        action(doc) { doc.addArrow(arrow(from: CGPoint(x: 0.5, y: 0.5), to: CGPoint(x: 1.2, y: 0.5))) }
+        let b = balloon(CGRect(x: 0.4, y: 0.9, width: 0.2, height: 0.3), tail: CGPoint(x: 0.3, y: 0.5))
+        action(doc) { doc.addBalloon(b) }
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 120))
+        #expect(close(doc.balloons[0].rect, CGRect(x: 0.4, y: 90.0 / 120, width: 0.2, height: 30.0 / 120)))
+        #expect(close(doc.balloons[0].tails[0], CGPoint(x: 0.3, y: 50.0 / 120)), "the tail stays put")
+
+        // Moving it further out grows it again; undo puts it back.
+        action(doc) { doc.updateBalloon(id: b.id, rect: CGRect(x: -0.1, y: 0.75, width: 0.2, height: 0.25)) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 120))
+        doc.undoManager?.undo()
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 120))
+    }
+
+    @Test func aBalloonTailPastTheEdgeGrowsTheCanvas() {
+        let doc = makeDocument(width: 200, height: 100)
+        action(doc) { doc.addBalloon(balloon(CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2),
+                                             tail: CGPoint(x: 0.5, y: -0.1))) }
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 110))
+    }
+
+    @Test func shapesAndArrowsPastTheEdgeGrowTheCanvas() {
+        let doc = makeDocument(width: 200, height: 100)
+        let s = Shape(rect: CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2), shapeType: .rectangle,
+                      borderWeight: 2, borderColor: .red, fillColor: .clear)
+        action(doc) { doc.addShape(s) }
+        #expect(doc.currentImage.size == CGSize(width: 200, height: 100), "inside: no change")
+        action(doc) { doc.updateShape(id: s.id, rect: CGRect(x: 0.9, y: 0.4, width: 0.2, height: 0.2)) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 100))
+
+        action(doc) { doc.addArrow(arrow(from: CGPoint(x: 0.5, y: 0.5), to: CGPoint(x: 0.5, y: 1.2))) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 120))
+    }
+
+    @Test func textAndStepsDontGrowTheCanvas() {
+        // Their size is in points, not on the picture, so text or a step near
+        // an edge mustn't grow it.
+        let doc = makeDocument(width: 200, height: 100)
+        action(doc) {
+            doc.addTextAnnotation(TextAnnotation(position: CGPoint(x: 0.95, y: 0.95), content: "Hello",
+                                                 fontName: "Helvetica", fontSize: 18, fontColor: .white,
+                                                 outlineColor: .black, outlineWeight: 2))
+            doc.addStepBadge(StepBadge(center: CGPoint(x: 0.99, y: 0.01), number: 1, diameter: 40,
+                                       fillColor: .systemBlue, textColor: .white))
+        }
         #expect(doc.currentImage.size == CGSize(width: 200, height: 100))
+    }
+
+    @Test func pastingAShapePastTheEdgeGrowsTheCanvas() {
+        let doc = makeDocument(width: 200, height: 100)
+        var clip = AnnotationClipboard()
+        clip.shapes = [Shape(rect: CGRect(x: 0.8, y: 0.1, width: 0.2, height: 0.2), shapeType: .rectangle,
+                             borderWeight: 2, borderColor: .red, fillColor: .clear)]
+        action(doc) { doc.paste(clip, offset: CGVector(dx: 0.1, dy: 0)) }
+        #expect(doc.currentImage.size == CGSize(width: 220, height: 100))
     }
 
     @Test func undoAndRedoOfAGrowingDrop() {

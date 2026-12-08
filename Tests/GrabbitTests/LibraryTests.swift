@@ -76,6 +76,24 @@ struct LibraryTests {
         }
     }
 
+    @Test func listingTheLibraryDoesntReadTheImages() throws {
+        // Thumbnails come later, so the editor opens at once in a big library.
+        try withTemporaryLibrary { _ in
+            _ = try #require(lib.saveCaptureCG(solidImage(width: 10, height: 10)))
+            #expect(lib.loadEntries().allSatisfy { $0.thumbnailImage == nil })
+        }
+    }
+
+    @Test func aThumbnailIsSmallAndKeepsItsShape() throws {
+        try withTemporaryLibrary { _ in
+            let url = try #require(lib.saveCaptureCG(solidImage(width: 1200, height: 600)))
+            let thumb = try #require(LibraryManager.thumbnail(at: url))
+            #expect(thumb.size == NSSize(width: 300, height: 150))
+            let small = try #require(lib.saveCaptureCG(solidImage(width: 40, height: 20)))
+            #expect(LibraryManager.thumbnail(at: small)?.size == NSSize(width: 40, height: 20), "never enlarged")
+        }
+    }
+
     @Test func theNewestImageComesFirst() throws {
         try withTemporaryLibrary { dir in
             // Named so that alphabetical order is the wrong answer.

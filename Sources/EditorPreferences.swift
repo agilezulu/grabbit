@@ -46,6 +46,7 @@ enum Prefs {
     static let textStyles          = "grabbit.textStyles"
     static let fillLens            = "grabbit.fillLens"        // Z: magnifying lens instead of the pointer
     static let libraryPath       = "grabbit.libraryPath"
+    static let editorStripCount  = "grabbit.editorStripCount"   // how many of the latest images the editor shows
     static let footerHeight      = "grabbit.footerHeight"
 }
 

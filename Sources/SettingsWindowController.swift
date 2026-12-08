@@ -25,6 +25,8 @@ class SettingsWindowController: NSWindowController {
     private var quickPreviewLabel:   NSTextField!
 
     private var libraryPathField:  NSTextField!
+    private var stripCountField:   NSTextField!
+    private var stripCountStepper: NSStepper!
 
     private var cropRecorder:      HotkeyRecorderView!
     private var resizeRecorder:    HotkeyRecorderView!
@@ -66,7 +68,7 @@ class SettingsWindowController: NSWindowController {
         self.currentToolShortcuts = toolShortcuts
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 748),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 784),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -274,6 +276,41 @@ class SettingsWindowController: NSWindowController {
         resetBtn.translatesAutoresizingMaskIntoConstraints = false
         cv.addSubview(resetBtn)
 
+        // How many images the editor's strip holds.
+        let stripLabel = NSTextField(labelWithString: "Editor shows")
+        stripLabel.font = .systemFont(ofSize: 12)
+        stripLabel.translatesAutoresizingMaskIntoConstraints = false
+        cv.addSubview(stripLabel)
+
+        let range = LibraryManager.editorStripCountRange
+        let countField = NSTextField()
+        countField.integerValue = LibraryManager.shared.editorStripCount
+        countField.alignment = .right
+        countField.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        let fmt = NumberFormatter()
+        fmt.allowsFloats = false
+        fmt.minimum = NSNumber(value: range.lowerBound); fmt.maximum = NSNumber(value: range.upperBound)
+        countField.formatter = fmt
+        countField.target = self; countField.action = #selector(stripCountTyped)
+        countField.translatesAutoresizingMaskIntoConstraints = false
+        cv.addSubview(countField)
+        stripCountField = countField
+
+        let stepper = NSStepper()
+        stepper.minValue = Double(range.lowerBound); stepper.maxValue = Double(range.upperBound)
+        stepper.increment = 5
+        stepper.integerValue = countField.integerValue
+        stepper.target = self; stepper.action = #selector(stripCountStepped)
+        stepper.translatesAutoresizingMaskIntoConstraints = false
+        cv.addSubview(stepper)
+        stripCountStepper = stepper
+
+        let stripDesc = NSTextField(labelWithString: "latest images (older ones stay in the library)")
+        stripDesc.font = .systemFont(ofSize: 11)
+        stripDesc.textColor = .secondaryLabelColor
+        stripDesc.translatesAutoresizingMaskIntoConstraints = false
+        cv.addSubview(stripDesc)
+
         // ── Buttons ──────────────────────────────────────────────────────────────
         let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
         cancelButton.keyEquivalent = "\u{1b}"
@@ -476,6 +513,19 @@ class SettingsWindowController: NSWindowController {
             resetBtn.topAnchor.constraint(equalTo: libRowLabel.bottomAnchor, constant: 8),
             resetBtn.leadingAnchor.constraint(equalTo: pathField.leadingAnchor),
 
+            // Editor strip size row
+            stripLabel.topAnchor.constraint(equalTo: resetBtn.bottomAnchor, constant: 14),
+            stripLabel.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 20),
+            stripLabel.widthAnchor.constraint(equalToConstant: 70),
+            countField.centerYAnchor.constraint(equalTo: stripLabel.centerYAnchor),
+            countField.leadingAnchor.constraint(equalTo: stripLabel.trailingAnchor, constant: 8),
+            countField.widthAnchor.constraint(equalToConstant: 44),
+            stepper.centerYAnchor.constraint(equalTo: stripLabel.centerYAnchor),
+            stepper.leadingAnchor.constraint(equalTo: countField.trailingAnchor, constant: 2),
+            stripDesc.centerYAnchor.constraint(equalTo: stripLabel.centerYAnchor),
+            stripDesc.leadingAnchor.constraint(equalTo: stepper.trailingAnchor, constant: 6),
+            stripDesc.trailingAnchor.constraint(lessThanOrEqualTo: cv.trailingAnchor, constant: -20),
+
             // Buttons
             cancelButton.bottomAnchor.constraint(equalTo: cv.bottomAnchor, constant: -16),
             cancelButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -8),
@@ -503,6 +553,8 @@ class SettingsWindowController: NSWindowController {
         selectRecorder?.setConfig(currentToolShortcuts.select)
         balloonRecorder?.setConfig(currentToolShortcuts.balloon)
         libraryPathField?.stringValue = LibraryManager.shared.libraryPath
+        stripCountField?.integerValue = LibraryManager.shared.editorStripCount
+        stripCountStepper?.integerValue = LibraryManager.shared.editorStripCount
         refreshPreview()
     }
 
@@ -523,7 +575,17 @@ class SettingsWindowController: NSWindowController {
         if !path.isEmpty {
             delegate?.settingsDidUpdateLibraryPath(path)
         }
+        LibraryManager.shared.editorStripCount = stripCountField.integerValue
+        EditorWindowController.shared?.trimStrip()   // fewer: takes effect now; more: next time it opens
         close()
+    }
+
+    @objc private func stripCountTyped() {
+        stripCountStepper.integerValue = LibraryManager.clampedStripCount(stripCountField.integerValue)
+    }
+
+    @objc private func stripCountStepped() {
+        stripCountField.integerValue = stripCountStepper.integerValue
     }
 
     @objc private func chooseLibraryPath() {

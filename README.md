@@ -18,7 +18,7 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
 - **Scrolling Capture** — capture a long page or list by scrolling through it; Grabbit joins the pieces into one tall image
 - **Quick Capture** — a second hotkey (default ⌥P) captures a region and copies it straight to the clipboard without opening the editor; sends a system notification on copy
 - **Region selection** — drag to select any area of the screen on a full-screen overlay
-- **File menu** — Open… (⌘O), New from Clipboard (⌘N), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
+- **File menu** — Open… (⌘O), New from Clipboard (⌘N), Scrolling Capture, Library… (⌘L), Close Image (⌘W), Save (⌘S), and Save As… (⌘⇧S); supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP
 - **Annotation tools**
   - Arrows — click-drag to draw; drag the tail or tip handle to reposition either end; drag the square middle handle to bend the arrow into a curve; drag the body to move; choose the start head, line (solid, dotted, dashed, dash-dot) and end head; recent styles appear as swatches
   - Text — click to place, double-click to edit inline; configurable font, size, color, and outline; recently used styles one click away, with pinning
@@ -32,14 +32,15 @@ If you find this app helpful, please consider buying me a coffee ☕️❤️!
   - Extract Text (OCR) — drag a region to extract text using Vision; results appear in a sheet that lets you copy the recognized text to the clipboard
 - **Image editing**
   - Crop — drag handles to define a crop region, then press Return to apply
-  - Canvas — drag the small square handles just outside the image to add transparent space (outward) or crop (inward); dropping a selection or layer past the edge grows the canvas to fit it
+  - Canvas — drag the small square handles just outside the image to add transparent space (outward) or crop (inward); a layer, shape, arrow or balloon that reaches past the edge grows the canvas to fit it
   - Resize — enter target dimensions in a dialog to resize the image
 - **Selection, copy & paste layers** — select an area of the screenshot and copy it, or paste it back as a movable, resizable image layer; ⇧/⌘-click to select several annotations and flatten them into one layer or into the screenshot
 - **Layer arrangement** — right-click any annotation to Bring to Front, Bring Forward, Send Backward, or Send to Back; z-order is respected in both the preview and the exported image
 - **Clicking to select** — click any annotation in no-tool mode to automatically activate the correct tool and select that annotation
 - **Image effects** — optional border and drop shadow (offset, blur, opacity)
-- **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture
+- **Zoom** — 0.1× to 8× magnification with +/− buttons, **⌘+** / **⌘−** (View menu), or pinch gesture; each image opens fitted to the window, with a margin around it
 - **Export** — Save As PNG/JPEG/TIFF, or copy to clipboard (⌘C)
+- **Library** — every capture is kept in the library folder (set in Settings) with its annotations; the editor's strip shows the latest 30 (also set in Settings), newest on the left, and opens at once however big the library gets. **Library…** (File menu, ⌘L, the menu bar icon, or the Library button at the left of the editor's toolbar, which stays lit while the window is open and closes it on a second click) shows every image as thumbnails grouped by day: double-click one (or select and press Return) to open it in the editor, bringing it into the strip; right-click to Reveal in Finder or Delete
 - **Persistent preferences** — all tool settings and hotkeys are saved across launches
 - **Two configurable shortcuts** — change the capture hotkey and the quick-capture hotkey independently in Settings
 
@@ -171,7 +172,7 @@ You can also open the editor without capturing: click the menu bar icon and choo
 
 ### Annotating
 
-Select a tool from the toolbar at the top of the editor. A drawing tool draws over whatever is already there, so you can point a balloon or arrow at a shape, put a step on a layer and so on. Only the selected item can still be moved or resized with it, and the Text tool still picks up text to edit it. To pick up anything else, use the Selection tool (or ⌘-click it).
+Select a tool from the toolbar at the top of the editor. With a drawing tool, clicking an existing item selects it, and dragging from it draws over it, so you can draw a shape or arrow across a layer or drag from a shape to point a balloon at it. The selected item can be moved or resized with any tool, and the Text tool picks up text to edit it and writes over anything else.
 
 | Tool | How to use |
 |------|-----------|
@@ -195,7 +196,7 @@ Click any annotation while no tool is active to select it — the correct tool a
 
 Crop and resize change the screenshot itself; saving writes that change back to the library image.
 
-**Canvas.** Eight small square handles sit just outside the image, at the corners and the middle of each edge. Drag one outward to add transparent space on that side, or inward to crop; the new size shows while you drag. Moving, dropping or pasting a selection or layer so it reaches past the edge grows the canvas to fit it. Either way, annotations stay where they were on the picture, and the change undoes in one step.
+**Canvas.** Eight small square handles sit just outside the image, at the corners and the middle of each edge. Drag one outward to add transparent space on that side, or inward to crop; the new size shows while you drag. Adding, moving, dropping or pasting a layer, shape, arrow or balloon so it reaches past the edge grows the canvas to fit it (text and steps don't). Either way, annotations stay where they were on the picture, and the change undoes in one step.
 
 ### Flattening
 
@@ -255,6 +256,11 @@ Sources/
   Balloon.swift                 — balloon model, tail geometry and drawing (shared by the editor and export)
   StyleLibrary.swift            — recent / pinned shape, balloon, arrow, text and fill styles and their sidebar swatches
   EditorWindowController.swift  — editor window, sidebar, zoom, export
+  ThumbnailCache.swift          — library thumbnails kept in ~/Library/Caches/Grabbit, so the editor opens fast
+  EditorStrip.swift             — which images leave the editor's strip when it's full
+  ZoomFit.swift                 — the zoom that fits an image in the window, with a margin
+  LibraryWindowController.swift — the Library window: every image as thumbnails, by day
+  LibraryGrouping.swift         — the Library window's day sections and their titles
   PastePlacement.swift          — where a pasted image lands
   ArrowGeometry.swift           — arrow heads, line styles and curves (shared by the editor and export)
   CanvasGeometry.swift          — growing / cropping the canvas while annotations stay put

@@ -170,4 +170,49 @@ struct SelectionAndPasteTests {
     func drawingToolsDrawOverAnnotations(tool: AnnotationTool, isText: Bool, isSelected: Bool, grabs: Bool) {
         #expect(AnnotationOverlay.grabsOnPress(tool: tool, isText: isText, isSelected: isSelected) == grabs)
     }
+
+    @Test(arguments: [
+        // tool, a click on an item it draws over selects the item
+        (AnnotationTool.arrow,     true),
+        (AnnotationTool.shape,     true),
+        (AnnotationTool.balloon,   true),
+        (AnnotationTool.step,      true),
+        (AnnotationTool.blur,      true),
+        (AnnotationTool.highlight, true),
+        (AnnotationTool.spotlight, true),
+        (AnnotationTool.text,      false),   // the Text tool writes over other items
+        (AnnotationTool.ocr,       false),
+        (AnnotationTool.fill,      false),
+    ])
+    func aClickWithADrawingToolSelectsTheItem(tool: AnnotationTool, selects: Bool) {
+        #expect(AnnotationOverlay.selectsOnClick(tool: tool) == selects)
+    }
+
+    @Test func clickingAnItemSwitchesToItsTool() {
+        let doc = makeDocument()
+        let shape = Shape(rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.1), shapeType: .rectangle,
+                          borderWeight: 2, borderColor: .red, fillColor: .clear)
+        let layer = ImageLayer(rect: CGRect(x: 0.6, y: 0.6, width: 0.2, height: 0.2),
+                               image: Quadrants.image(width: 8, height: 6))
+        action(doc) { doc.addShape(shape); doc.addImageLayer(layer) }
+        let overlay = AnnotationOverlay()
+        overlay.document = doc
+        overlay.onActivateTool = { overlay.activeTool = $0 }   // as the editor does
+        overlay.activeTool = .balloon
+
+        overlay.pick(shape.id)
+        #expect(overlay.activeTool == .shape, "the next drag in empty space draws a shape")
+        #expect(overlay.selectedAnnotationIDs == [shape.id])
+
+        overlay.pick(layer.id)
+        #expect(overlay.activeTool == .select)
+        #expect(overlay.selectedAnnotationIDs == [layer.id])
+    }
+
+    @Test func onlyAPressThatBarelyMovesIsAClick() {
+        let p = CGPoint(x: 100, y: 100)
+        #expect(AnnotationOverlay.isClick(from: p, to: p))
+        #expect(AnnotationOverlay.isClick(from: p, to: CGPoint(x: 102, y: 102)))
+        #expect(!AnnotationOverlay.isClick(from: p, to: CGPoint(x: 104, y: 100)), "a drag draws")
+    }
 }

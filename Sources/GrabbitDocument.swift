@@ -658,6 +658,7 @@ class GrabbitDocument: NSDocument {
         arrows.append(arrow)
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: arrow), actionName: "Add Arrow")
     }
 
     func removeArrow(id: UUID) {
@@ -702,6 +703,7 @@ class GrabbitDocument: NSDocument {
         arrows[idx] = arrow
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: arrow), actionName: actionName)
     }
 
     func addTextAnnotation(_ ann: TextAnnotation) {
@@ -774,6 +776,7 @@ class GrabbitDocument: NSDocument {
         shapes.append(shape)
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: shape.rect, rotatedBy: shape.rotation), actionName: "Add Shape")
     }
 
     func removeShape(id: UUID) {
@@ -812,6 +815,8 @@ class GrabbitDocument: NSDocument {
         if let v = cornerRadius { shapes[idx].cornerRadius = v }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: shapes[idx].rect, rotatedBy: shapes[idx].rotation),
+                   actionName: onlyTurned ? "Rotate Shape" : "Edit Shape")
     }
 
     func addBlurRegion(_ region: BlurRegion) {
@@ -1014,13 +1019,30 @@ class GrabbitDocument: NSDocument {
 
     /// The normalized box a layer covers on the picture, turned or not.
     private func shownBounds(of layer: ImageLayer) -> CGRect {
-        guard layer.rotation != 0 else { return layer.rect }
+        shownBounds(of: layer.rect, rotatedBy: layer.rotation)
+    }
+
+    /// The normalized box `rect` covers on the picture when turned by `rotation`.
+    private func shownBounds(of rect: CGRect, rotatedBy rotation: CGFloat) -> CGRect {
+        guard rotation != 0 else { return rect }
         // Turn in image units, where x and y have the same scale.
         let sw = currentImage.size.width + 2 * shownBorder, sh = currentImage.size.height + 2 * shownBorder
-        let r = layer.rect
+        let r = rect
         let b = Rotation.bounds(of: CGRect(x: r.minX * sw, y: r.minY * sh, width: r.width * sw, height: r.height * sh),
-                                rotatedBy: layer.rotation)
+                                rotatedBy: rotation)
         return CGRect(x: b.minX / sw, y: b.minY / sh, width: b.width / sw, height: b.height / sh)
+    }
+
+    /// The normalized box a balloon covers: its body and its tails' tips.
+    private func shownBounds(of balloon: Balloon) -> CGRect {
+        balloon.tails.reduce(shownBounds(of: balloon.rect, rotatedBy: balloon.rotation)) {
+            $0.union(CGRect(origin: $1, size: .zero))
+        }
+    }
+
+    /// The normalized box an arrow's line covers, bend included.
+    private func shownBounds(of arrow: Arrow) -> CGRect {
+        ArrowGeometry.bounds(start: arrow.start, end: arrow.end, bend: arrow.bend)
     }
 
     func addBalloon(_ balloon: Balloon) {
@@ -1031,6 +1053,7 @@ class GrabbitDocument: NSDocument {
         balloons.append(balloon)
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: balloon), actionName: "Add Balloon")
     }
 
     func removeBalloon(id: UUID) {
@@ -1075,6 +1098,7 @@ class GrabbitDocument: NSDocument {
         if let v = opacity      { balloons[idx].opacity      = v }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
+        growCanvas(toInclude: shownBounds(of: balloons[idx]), actionName: actionName)
     }
 
     /// "Cut": clears `normRect` of the base image to transparent and adds the
@@ -1165,10 +1189,14 @@ class GrabbitDocument: NSDocument {
         }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
-        // Pasted image layers grow the canvas like a dropped selection.
-        let pastedLayers = c.layers.map { var l = $0; l.rect = moved(l.rect); return shownBounds(of: l) }
-        if let first = pastedLayers.first {
-            growCanvas(toInclude: pastedLayers.dropFirst().reduce(first) { $0.union($1) }, actionName: "Paste")
+        // Pasted items grow the canvas when they reach past the edge, like a
+        // dropped selection.
+        let pasted = imageLayers.filter { ids.contains($0.id) }.map { shownBounds(of: $0) }
+            + shapes.filter { ids.contains($0.id) }.map { shownBounds(of: $0.rect, rotatedBy: $0.rotation) }
+            + arrows.filter { ids.contains($0.id) }.map { shownBounds(of: $0) }
+            + balloons.filter { ids.contains($0.id) }.map { shownBounds(of: $0) }
+        if let first = pasted.first {
+            growCanvas(toInclude: pasted.dropFirst().reduce(first) { $0.union($1) }, actionName: "Paste")
         }
         return ids
     }

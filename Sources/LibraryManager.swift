@@ -11,6 +11,15 @@ struct LibraryEntry {
     var thumbnailImage: NSImage?
 }
 
+extension Notification.Name {
+    /// Images were added to or deleted from the library.
+    static let grabbitLibraryChanged = Notification.Name("GrabbitLibraryChanged")
+    /// A library image has a new thumbnail: `object` is its URL, `userInfo["thumbnail"]` the image.
+    static let grabbitThumbnailChanged = Notification.Name("GrabbitThumbnailChanged")
+    /// The Library window opened or closed.
+    static let grabbitLibraryWindowChanged = Notification.Name("GrabbitLibraryWindowChanged")
+}
+
 // MARK: - LibraryManager
 
 class LibraryManager {
@@ -33,6 +42,21 @@ class LibraryManager {
     }
 
     var libraryURL: URL { URL(fileURLWithPath: libraryPath) }
+
+    /// How many of the latest images the editor's strip holds (older ones
+    /// stay in the library).
+    var editorStripCount: Int {
+        get {
+            let n = UserDefaults.standard.integer(forKey: Prefs.editorStripCount)
+            return n == 0 ? Self.defaultEditorStripCount : Self.clampedStripCount(n)
+        }
+        set { UserDefaults.standard.set(Self.clampedStripCount(newValue), forKey: Prefs.editorStripCount) }
+    }
+    static let defaultEditorStripCount = 30
+    static let editorStripCountRange = 5...200
+    static func clampedStripCount(_ n: Int) -> Int {
+        min(max(n, editorStripCountRange.lowerBound), editorStripCountRange.upperBound)
+    }
 
     func ensureLibraryDirectory() {
         let url = libraryURL
@@ -100,7 +124,24 @@ class LibraryManager {
 
     // MARK: - Load
 
+    /// Deletes library images with their sidecars and cached thumbnails, on
+    /// the library queue (so after any save still in flight).
+    func deleteImages(_ urls: [URL]) {
+        io.async {
+            for url in urls {
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: self.sidecarURL(for: url))
+                ThumbnailCache.shared.remove(for: url)
+            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .grabbitLibraryChanged, object: nil)
+            }
+        }
+    }
+
     /// Enumerates the library directory and returns entries sorted newest→oldest.
+    /// They have no thumbnails yet: reading every image takes seconds in a big
+    /// library, so the editor fills them in afterwards (`thumbnail(at:)`).
     func loadEntries(excluding excluded: Set<URL> = []) -> [LibraryEntry] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(
@@ -116,13 +157,26 @@ class LibraryManager {
             .compactMap { url -> LibraryEntry? in
                 let res = try? url.resourceValues(forKeys: [.creationDateKey])
                 let date = res?.creationDate ?? Date.distantPast
-                let thumb = NSImage(contentsOf: url).map { makeThumbnail($0) }
-                return LibraryEntry(id: UUID(), libraryURL: url, capturedAt: date, thumbnailImage: thumb)
+                return LibraryEntry(id: UUID(), libraryURL: url, capturedAt: date, thumbnailImage: nil)
             }
             .sorted { $0.capturedAt > $1.capturedAt }
     }
 
     // MARK: - Thumbnail generation
+
+    /// A thumbnail of the image file at `url`, at most `maxSide` pixels on its
+    /// longer side, read with ImageIO (which can downsample while decoding).
+    /// Safe to call off the main thread.
+    static func thumbnail(at url: URL, maxSide: Int = 300) -> NSImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
 
     func makeThumbnail(_ image: NSImage, maxSide: CGFloat = 300) -> NSImage {
         let w = image.size.width, h = image.size.height
