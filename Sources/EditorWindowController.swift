@@ -394,7 +394,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             libraryBtn.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 12),
             libraryBtn.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),
             libraryBtn.heightAnchor.constraint(equalToConstant: toolsStack.buttonHeight),
-            libraryBtn.widthAnchor.constraint(equalToConstant: max(56, ceil(libraryBtn.fittingSize.width) + 10)),
+            libraryBtn.widthAnchor.constraint(equalToConstant: max(56, ceil((libraryBtn as? ToolbarToggleButton)?.steadyWidth ?? libraryBtn.fittingSize.width) + 10)),
             toolsStack.leadingAnchor.constraint(equalTo: libraryBtn.trailingAnchor, constant: 12),
             toolsStack.trailingAnchor.constraint(equalTo: zoomStack.leadingAnchor, constant: -12),
             toolsStack.centerYAnchor.constraint(equalTo: cv.topAnchor, constant: tbH / 2),

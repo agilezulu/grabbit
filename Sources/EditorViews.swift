@@ -219,6 +219,18 @@ class ToolbarToggleButton: NSButton {
         updateAppearance()
     }
 
+    /// The width the button needs whether it's on or off: its label is
+    /// semibold when on, which is a little wider, and sizing to that always
+    /// keeps the buttons beside it from shifting when it's selected.
+    var steadyWidth: CGFloat {
+        func labelWidth(_ weight: NSFont.Weight) -> CGFloat {
+            NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: labelFontSize, weight: weight)])
+                .size().width
+        }
+        let current = labelWidth(state == .on ? .semibold : .regular)
+        return fittingSize.width + max(0, labelWidth(.semibold) - current)
+    }
+
     private func updateAppearance() {
         if state == .on {
             bezelColor        = .controlAccentColor
@@ -358,7 +370,7 @@ final class OverflowToolbar: NSView {
     }
 
     private func width(of b: NSButton) -> CGFloat {
-        max(minButtonWidth, ceil(b.fittingSize.width) + 10)
+        max(minButtonWidth, ceil((b as? ToolbarToggleButton)?.steadyWidth ?? b.fittingSize.width) + 10)
     }
 
     /// Width needed to show every button.
