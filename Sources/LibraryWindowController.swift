@@ -201,7 +201,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate,
         let item = collectionView.makeItem(withIdentifier: LibraryGridItem.identifier, for: indexPath)
         guard let item = item as? LibraryGridItem, let e = entry(at: indexPath) else { return item }
         item.thumbnail = thumbnails.thumbnail(for: e.libraryURL)
-        item.time = DateFormatter.localizedString(from: e.capturedAt, dateStyle: .none, timeStyle: .short)
+        item.captured = DateFormatter.localizedString(from: e.capturedAt, dateStyle: .medium, timeStyle: .short)
         item.isInEditor = inEditor.contains(e.libraryURL)
         return item
     }
@@ -362,67 +362,84 @@ final class LibraryGridItem: NSCollectionViewItem {
         get { itemView.imageView.image }
         set { itemView.imageView.image = newValue }
     }
-    var time: String {
-        get { itemView.timeLabel.stringValue }
-        set { itemView.timeLabel.stringValue = newValue }
+    /// When it was captured: shown as the tile's tooltip.
+    var captured: String? {
+        get { itemView.toolTip }
+        set { itemView.toolTip = newValue }
     }
     var isInEditor: Bool {
-        get { !itemView.badge.isHidden }
-        set { itemView.badge.isHidden = !newValue }
+        get { itemView.isInEditor }
+        set { itemView.isInEditor = newValue }
     }
     override var isSelected: Bool {
         didSet { itemView.isSelected = isSelected }
     }
 }
 
+/// A tile: the thumbnail, and for images in the editor's strip a dark grey
+/// border with a bookmark at the top right. Selected tiles have the accent
+/// border instead (the bookmark stays).
 final class LibraryItemView: NSView {
-    static let size = NSSize(width: 184, height: 152)
+    static let size = NSSize(width: 184, height: 140)
+
+    /// Dark grey, a lighter one in dark mode.
+    private static let inEditorColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(white: 0.7, alpha: 1) : NSColor(white: 0.35, alpha: 1)
+    }
 
     let imageView = NSImageView()
-    let timeLabel = NSTextField(labelWithString: "")
-    /// Shown on images that are in the editor's strip.
-    let badge = NSTextField(labelWithString: "In editor")
+    private let bookmark = NSImageView()
 
     var isSelected = false { didSet { needsDisplay = true } }
+    var isInEditor = false {
+        didSet { bookmark.isHidden = !isInEditor; needsDisplay = true }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         imageView.imageScaling = .scaleProportionallyDown
         imageView.translatesAutoresizingMaskIntoConstraints = false
-        timeLabel.font = .systemFont(ofSize: 11)
-        timeLabel.textColor = .secondaryLabelColor
-        timeLabel.translatesAutoresizingMaskIntoConstraints = false
-        badge.font = .systemFont(ofSize: 10, weight: .semibold)
-        badge.textColor = .controlAccentColor
-        badge.isHidden = true
-        badge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(imageView); addSubview(timeLabel); addSubview(badge)
+        // The tile's size wins over the image's own (a tall image mustn't push
+        // anything out).
+        imageView.setContentCompressionResistancePriority(.fittingSizeCompression, for: .vertical)
+        imageView.setContentCompressionResistancePriority(.fittingSizeCompression, for: .horizontal)
+
+        bookmark.image = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: "In the editor")?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
+        bookmark.contentTintColor = Self.inEditorColor
+        bookmark.toolTip = "In the editor"
+        bookmark.isHidden = true
+        bookmark.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(imageView); addSubview(bookmark)
         NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            imageView.bottomAnchor.constraint(equalTo: timeLabel.topAnchor, constant: -6),
-            timeLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            timeLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            badge.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+            imageView.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            bookmark.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            bookmark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 1, dy: 1)
-        let path = NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8)
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
+        path.lineWidth = 2
         if isSelected {
             NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
             path.fill()
             NSColor.controlAccentColor.setStroke()
-            path.lineWidth = 2
             path.stroke()
         } else {
             NSColor.quaternaryLabelColor.withAlphaComponent(0.12).setFill()
             path.fill()
+            if isInEditor {
+                Self.inEditorColor.setStroke()
+                path.stroke()
+            }
         }
     }
 }
