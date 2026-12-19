@@ -101,6 +101,43 @@ struct FileFormatTests {
         #expect(back.imageLayers.isEmpty && back.balloons.isEmpty)
     }
 
+    @Test func balloonAlignmentRoundTrips() throws {
+        let doc = makeDocument()
+        for a in BalloonTextAlignment.allCases {
+            action(doc) {
+                doc.addBalloon(Balloon(rect: CGRect(x: 0.4, y: 0.4, width: 0.3, height: 0.2), shapeType: .rectangle,
+                                       tails: [], text: a.rawValue, fontName: "Helvetica", fontSize: 16,
+                                       textColor: .black, borderWeight: 2, borderColor: .black,
+                                       fillColor: .white, opacity: 1, alignment: a))
+            }
+        }
+        let back = try reloaded(doc)
+        #expect(back.balloons.map(\.alignment) == BalloonTextAlignment.allCases)
+    }
+
+    @Test func balloonsSavedBeforeAlignmentAreCentred() throws {
+        let doc = makeDocument()
+        action(doc) {
+            doc.addBalloon(Balloon(rect: CGRect(x: 0.4, y: 0.4, width: 0.3, height: 0.2), shapeType: .rectangle,
+                                   tails: [], text: "Old", fontName: "Helvetica", fontSize: 16,
+                                   textColor: .black, borderWeight: 2, borderColor: .black,
+                                   fillColor: .white, opacity: 1, alignment: .right))
+        }
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        var json = try #require(try JSONSerialization.jsonObject(
+            with: encoder.encode(doc.encodeAnnotations())) as? [String: Any])
+        var balloons = try #require(json["balloons"] as? [[String: Any]])
+        balloons[0].removeValue(forKey: "alignment")
+        json["balloons"] = balloons
+
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let data = try decoder.decode(GrabbitDocumentData.self,
+                                      from: JSONSerialization.data(withJSONObject: json))
+        let back = makeDocument()
+        back.applyAnnotations(data)
+        #expect(back.balloons.first?.alignment == .center)
+    }
+
     @Test func loadingASidecarLeavesTheDocumentSaved() throws {
         // Opening an image must not schedule a pointless save.
         let doc = makeDocument()

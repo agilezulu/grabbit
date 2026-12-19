@@ -520,6 +520,24 @@ func makeShapeTypePicker() -> NSSegmentedControl {
     return picker
 }
 
+/// Left / centre / right, in `BalloonTextAlignment.allCases` order.
+func makeTextAlignmentPicker() -> NSSegmentedControl {
+    let items: [(symbol: String, name: String)] = [("text.alignleft", "Align Left"),
+                                                    ("text.aligncenter", "Align Centre"),
+                                                    ("text.alignright", "Align Right")]
+    let images = items.map {
+        NSImage(systemSymbolName: $0.symbol, accessibilityDescription: $0.name) ?? NSImage()
+    }
+    let picker = NSSegmentedControl(images: images, trackingMode: .selectOne, target: nil, action: nil)
+    picker.segmentStyle = .rounded
+    for (i, item) in items.enumerated() {
+        picker.setWidth(36, forSegment: i)
+        picker.setToolTip(item.name, forSegment: i)
+    }
+    picker.selectedSegment = 1
+    return picker
+}
+
 private func shapeTypeIcon(_ type: ShapeType, accessibilityDescription: String) -> NSImage {
     let size = NSSize(width: 30, height: 20)
     let image = NSImage(size: size, flipped: false) { bounds in

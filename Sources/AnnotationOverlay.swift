@@ -154,7 +154,16 @@ class AnnotationOverlay: NSView {
     var spotlights:      [Spotlight]      { document?.spotlights      ?? [] }
     var stepBadges:      [StepBadge]      { document?.stepBadges      ?? [] }
     var imageLayers:     [ImageLayer]     { document?.imageLayers     ?? [] }
-    var balloons:        [Balloon]        { document?.balloons        ?? [] }
+    /// The document's balloons, with the one being typed in at its grown
+    /// size (it's only stored when the typing ends, as one undo step).
+    var balloons: [Balloon] {
+        guard let all = document?.balloons else { return [] }
+        guard let id = editingBalloonID, let fit = editingBalloonFit else { return all }
+        return all.map { b in
+            guard b.id == id, b.rect == fit.stored else { return b }
+            var grown = b; grown.rect = fit.grown; return grown
+        }
+    }
 
     // MARK: Current tool defaults (set by EditorWindowController from sidebar)
     var currentWeight:        CGFloat   = 2
@@ -191,6 +200,7 @@ class AnnotationOverlay: NSView {
     var currentBalloonBorderColor:  NSColor   = .systemRed
     var currentBalloonFillColor:    NSColor   = .white
     var currentBalloonOpacity:      CGFloat   = 1
+    var currentBalloonAlignment:    BalloonTextAlignment = .center
 
     // MARK: Active tool
     var activeTool: AnnotationTool = .none {
@@ -390,7 +400,10 @@ class AnnotationOverlay: NSView {
     private var editingScrollView: NSScrollView?
     private var editingTextView:   EscapableTextView?
     private var editingID:         UUID?
-    private var editingBalloonID:  UUID?
+    private var editingBalloonID:  UUID?  { didSet { editingBalloonFit = nil } }
+    /// The edited balloon's body grown to fit what's typed so far (`grown`),
+    /// and the stored body it was grown from (both normalized).
+    private var editingBalloonFit: (stored: CGRect, grown: CGRect)?
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { true }
@@ -1028,7 +1041,7 @@ class AnnotationOverlay: NSView {
                 fontName: currentBalloonFontName, fontSize: currentBalloonFontSize,
                 textColor: currentBalloonTextColor, borderWeight: currentBalloonBorderWeight,
                 borderColor: currentBalloonBorderColor, fillColor: currentBalloonFillColor,
-                opacity: currentBalloonOpacity)
+                opacity: currentBalloonOpacity, alignment: currentBalloonAlignment)
     }
 
     /// A spot for a new tail that isn't next to an existing one (view coords),
@@ -2451,9 +2464,15 @@ class AnnotationOverlay: NSView {
             liveDragRect = viewRect(for: origRect).offsetBy(dx: loc.x - dragAnchor.x, dy: loc.y - dragAnchor.y)
 
         case .resizingBalloon(let id, let corner, let originalRect):
+            let balloon = balloons.first(where: { $0.id == id })
             liveDragRect = Rotation.resized(viewRect(for: originalRect), rotation: rotation(of: id),
                                             pointer: clamped) { p in
-                resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p, shift: shiftDown)
+                let r = resizedViewRect(originalRect: originalRect, corner: corner, currentLoc: p, shift: shiftDown)
+                guard let balloon else { return r }
+                // Never smaller than its text: dragging the top edge down stops
+                // at the last line; anything else stops with the top in place.
+                let keepTop = ![ResizeCorner.top, .topLeft, .topRight].contains(corner)
+                return BalloonGeometry.holdingText(r, for: balloon, keepingTop: keepTop, scale: 1)
             }
 
         case .rotating(let id, let centre, let startAngle, let orig):
@@ -3167,8 +3186,10 @@ class AnnotationOverlay: NSView {
 
     func finalizeEditing() {
         if let id = editingBalloonID {
-            if let tv = editingTextView, balloons.first(where: { $0.id == id })?.text != tv.string {
-                document?.updateBalloon(id: id, text: tv.string, actionName: "Edit Balloon Text")
+            if let tv = editingTextView, let b = balloons.first(where: { $0.id == id }),
+               let stored = document?.balloons.first(where: { $0.id == id }),
+               b.text != tv.string || b.rect != stored.rect {
+                document?.updateBalloon(id: id, rect: b.rect, text: tv.string, actionName: "Edit Balloon Text")
             }
             editingScrollView?.removeFromSuperview()
             editingScrollView = nil
@@ -3199,8 +3220,9 @@ class AnnotationOverlay: NSView {
     // MARK: - Inline balloon text editing
 
     /// Edits the balloon's text in place: a transparent text view laid out
-    /// exactly like the rendered text (centred, wrapped to the text area), so
-    /// nothing moves when editing starts or ends.
+    /// exactly like the rendered text (aligned and wrapped to the text area),
+    /// so nothing moves when editing starts or ends. The body grows downwards
+    /// as lines are added.
     func beginEditingBalloon(_ b: Balloon) {
         finalizeEditing()
         editingBalloonID = b.id
@@ -3234,17 +3256,18 @@ class AnnotationOverlay: NSView {
         needsDisplay = true
     }
 
-    /// Applies the edited balloon's font / colour to the editor and re-centres
-    /// it for the current text.
+    /// Grows the edited balloon to fit its text, applies its font / colour /
+    /// alignment to the editor and re-centres it for the current text.
     private func layoutBalloonEditor() {
-        guard let id = editingBalloonID, let b = balloons.first(where: { $0.id == id }),
+        guard let id = editingBalloonID, let b = document?.balloons.first(where: { $0.id == id }),
               let tv = editingTextView, let sv = editingScrollView else { return }
-        let body  = viewRect(for: b.rect).standardized
+        let body  = BalloonGeometry.fittedBody(viewRect(for: b.rect), for: b, text: tv.string, scale: 1)
+        editingBalloonFit = (stored: b.rect, grown: viewRectToNorm(body))
         let font  = BalloonGeometry.font(for: b, scale: 1)
-        let attrs = BalloonGeometry.textAttributes(font: font, color: b.textColor)
+        let attrs = BalloonGeometry.textAttributes(font: font, color: b.textColor, alignment: b.alignment)
         let area  = BalloonGeometry.textArea(body: body, shapeType: b.shapeType,
                                              borderWeight: b.borderWeight, fontSize: b.fontSize)
-        let text  = BalloonGeometry.textDrawRect(tv.string, font: font, in: area)
+        let text  = BalloonGeometry.textDrawRect(tv.string, font: font, in: area, alignment: b.alignment)
         // One spare line below for the caret after a trailing newline.
         let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
         let frame = CGRect(x: area.minX, y: text.minY - lineHeight,
@@ -3252,7 +3275,7 @@ class AnnotationOverlay: NSView {
         tv.font = font
         tv.textColor = b.textColor
         tv.insertionPointColor = b.textColor
-        tv.alignment = .center
+        tv.alignment = b.alignment.nsAlignment
         tv.defaultParagraphStyle = attrs[.paragraphStyle] as? NSParagraphStyle
         tv.typingAttributes = attrs
         tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: tv.string.utf16.count))
@@ -3264,6 +3287,7 @@ class AnnotationOverlay: NSView {
         sv.frameCenterRotation = b.rotation * 180 / .pi
         tv.frame = CGRect(origin: .zero, size: frame.size)
         tv.textContainer?.containerSize = NSSize(width: frame.width, height: .greatestFiniteMagnitude)
+        needsDisplay = true
     }
 
     // MARK: - Region selection / image layers (called by EditorWindowController)
@@ -3328,6 +3352,13 @@ class AnnotationOverlay: NSView {
         return ids
     }
 
+    /// `b`'s body (normalized), grown downwards if it's too short for its text.
+    func bodyHoldingText(_ b: Balloon) -> CGRect {
+        let body = viewRect(for: b.rect).standardized
+        let fitted = BalloonGeometry.fittedBody(body, for: b, text: b.text, scale: 1)
+        return fitted == body ? b.rect : viewRectToNorm(fitted)
+    }
+
     /// Call after changing a balloon's style from outside, so the in-place
     /// text editor follows the new font / shape.
     func balloonStyleDidChange() {
@@ -3344,11 +3375,23 @@ class AnnotationOverlay: NSView {
     func updateSelectedBalloon(shapeType: ShapeType? = nil, fontName: String? = nil,
                                fontSize: CGFloat? = nil, textColor: NSColor? = nil,
                                borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
-                               fillColor: NSColor? = nil, opacity: CGFloat? = nil) {
-        guard let id = selectedBalloonID ?? editingBalloonID else { return }
-        document?.updateBalloon(id: id, shapeType: shapeType, fontName: fontName, fontSize: fontSize,
+                               fillColor: NSColor? = nil, opacity: CGFloat? = nil,
+                               alignment: BalloonTextAlignment? = nil) {
+        guard let id = selectedBalloonID ?? editingBalloonID,
+              var next = document?.balloons.first(where: { $0.id == id }) else { return }
+        // A bigger font, a thicker border or an ellipse needs more room: grow
+        // the body with the change, as one undo step.
+        if let shapeType    { next.shapeType    = shapeType }
+        if let fontName     { next.fontName     = fontName }
+        if let fontSize     { next.fontSize     = fontSize }
+        if let borderWeight { next.borderWeight = borderWeight }
+        if let alignment    { next.alignment    = alignment }
+        let rect = bodyHoldingText(next)
+        document?.updateBalloon(id: id, rect: rect == next.rect ? nil : rect, shapeType: shapeType,
+                                fontName: fontName, fontSize: fontSize,
                                 textColor: textColor, borderWeight: borderWeight,
-                                borderColor: borderColor, fillColor: fillColor, opacity: opacity)
+                                borderColor: borderColor, fillColor: fillColor, opacity: opacity,
+                                alignment: alignment)
         if editingBalloonID == id { layoutBalloonEditor() }
     }
 
@@ -3441,7 +3484,7 @@ fileprivate extension AnnotationOverlay.DragState {
 // MARK: - Balloon editor delegate
 
 extension AnnotationOverlay: NSTextViewDelegate {
-    /// Keep the balloon editor centred as lines are added or removed.
+    /// Grow the balloon and keep its editor centred as lines are added or removed.
     func textDidChange(_ notification: Notification) {
         if editingBalloonID != nil { layoutBalloonEditor() }
     }

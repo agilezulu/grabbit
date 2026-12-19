@@ -122,6 +122,7 @@ class GrabbitDocument: NSDocument {
     var balloonBorderColor:  NSColor
     var balloonFillColor:    NSColor
     var balloonOpacity:      CGFloat
+    var balloonAlignment = BalloonTextAlignment(rawValue: loadString(Prefs.balloonAlignment, default: "")) ?? .center
 
     // Annotation arrays.
     private(set) var arrows:          [Arrow]          = []
@@ -1073,7 +1074,8 @@ class GrabbitDocument: NSDocument {
                        fontName: String? = nil, fontSize: CGFloat? = nil, textColor: NSColor? = nil,
                        borderWeight: CGFloat? = nil, borderColor: NSColor? = nil,
                        fillColor: NSColor? = nil, opacity: CGFloat? = nil,
-                       rotation: CGFloat? = nil, actionName: String = "Edit Balloon") {
+                       rotation: CGFloat? = nil, alignment: BalloonTextAlignment? = nil,
+                       actionName: String = "Edit Balloon") {
         guard let idx = balloons.firstIndex(where: { $0.id == id }) else { return }
         let prev = balloons[idx]
         undoManager?.registerUndo(withTarget: self) { doc in
@@ -1081,7 +1083,8 @@ class GrabbitDocument: NSDocument {
                               text: prev.text, fontName: prev.fontName, fontSize: prev.fontSize,
                               textColor: prev.textColor, borderWeight: prev.borderWeight,
                               borderColor: prev.borderColor, fillColor: prev.fillColor,
-                              opacity: prev.opacity, rotation: prev.rotation, actionName: actionName)
+                              opacity: prev.opacity, rotation: prev.rotation, alignment: prev.alignment,
+                              actionName: actionName)
         }
         undoManager?.setActionName(actionName)
         if let v = rotation     { balloons[idx].rotation     = v }
@@ -1096,6 +1099,7 @@ class GrabbitDocument: NSDocument {
         if let v = borderColor  { balloons[idx].borderColor  = v }
         if let v = fillColor    { balloons[idx].fillColor    = v }
         if let v = opacity      { balloons[idx].opacity      = v }
+        if let v = alignment    { balloons[idx].alignment    = v }
         updateChangeCount(.changeDone)
         onAnnotationsChanged?()
         growCanvas(toInclude: shownBounds(of: balloons[idx]), actionName: actionName)
@@ -1352,6 +1356,7 @@ class GrabbitDocument: NSDocument {
         saveColor(balloonBorderColor,         key: Prefs.balloonBorderColor)
         saveColor(balloonFillColor,           key: Prefs.balloonFillColor)
         saveDouble(Double(balloonOpacity),    key: Prefs.balloonOpacity)
+        saveString(balloonAlignment.rawValue, key: Prefs.balloonAlignment)
     }
 
     private static func loadBalloonDefaults() -> (ShapeType, String, CGFloat, NSColor,

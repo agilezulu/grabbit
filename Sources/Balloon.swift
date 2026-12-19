@@ -2,8 +2,21 @@ import AppKit
 
 // MARK: - Balloon
 
+/// How a balloon's lines sit across its text area.
+enum BalloonTextAlignment: String, Codable, CaseIterable {
+    case left, center, right
+
+    var nsAlignment: NSTextAlignment {
+        switch self {
+        case .left:   return .left
+        case .center: return .center
+        case .right:  return .right
+        }
+    }
+}
+
 /// A speech / callout balloon: a body (rectangle, rounded rectangle or ellipse)
-/// holding centred text, with any number of tails pointing at things.
+/// holding text, with any number of tails pointing at things.
 struct Balloon {
     var id = UUID()
     var zOrder: Int = 0
@@ -21,6 +34,7 @@ struct Balloon {
     /// Turn of the body about its centre, in radians (see `Rotation`). The
     /// tail tips are where they point, unturned.
     var rotation: CGFloat = 0
+    var alignment: BalloonTextAlignment = .center
 }
 
 // MARK: - Geometry + drawing
@@ -149,31 +163,84 @@ enum BalloonGeometry {
         return path
     }
 
-    /// The area the text is laid out in (centred within it).
+    /// Share of an ellipse's width / height its largest inscribed rectangle
+    /// leaves out on each side: (1 - 1/√2) / 2.
+    private static let ellipseInset: CGFloat = 0.146
+
+    /// Space between the text and the body's edge (half of it above and below).
+    private static func textPadding(borderWeight: CGFloat, fontSize: CGFloat) -> CGFloat {
+        borderWeight + max(3, fontSize * 0.3)
+    }
+
+    /// The area the text is laid out in (centred within it vertically).
     static func textArea(body r: CGRect, shapeType: ShapeType, borderWeight: CGFloat,
                          fontSize: CGFloat) -> CGRect {
         let r = r.standardized
-        // An ellipse's largest inscribed rectangle is inset by (1 - 1/√2)/2 per side.
-        let base = shapeType == .circle ? r.insetBy(dx: r.width * 0.146, dy: r.height * 0.146) : r
-        let pad = borderWeight + max(3, fontSize * 0.3)
+        let base = shapeType == .circle
+            ? r.insetBy(dx: r.width * ellipseInset, dy: r.height * ellipseInset) : r
+        let pad = textPadding(borderWeight: borderWeight, fontSize: fontSize)
         let t = base.insetBy(dx: pad, dy: pad / 2)
         return t.width >= 1 ? t : CGRect(x: r.midX - 0.5, y: t.minY, width: 1, height: max(1, t.height))
     }
 
-    static func textAttributes(font: NSFont, color: NSColor) -> [NSAttributedString.Key: Any] {
+    /// `body` made tall enough for `text` (as wrapped in its text area), and
+    /// never shorter than it is: the balloon grows as you type. The top edge
+    /// stays put (in the body's turned frame) so the lines already typed don't
+    /// move; the width is left alone, so the text wraps as before.
+    static func fittedBody(_ body: CGRect, for b: Balloon, text: String, scale: CGFloat) -> CGRect {
+        let r = body.standardized
+        let grow = minimumHeight(width: r.width, for: b, text: text, scale: scale) - r.height
+        guard grow > 0 else { return r }
+        // The centre moves down by half the growth, turned with the body.
+        let shift = Rotation.rotate(CGPoint(x: 0, y: -grow / 2), by: b.rotation, about: .zero)
+        return CGRect(x: r.midX + shift.x - r.width / 2, y: r.midY + shift.y - (r.height + grow) / 2,
+                      width: r.width, height: r.height + grow)
+    }
+
+    /// The least height a body `width` wide needs to show all of `text` in
+    /// `b`'s font, border and shape (the narrower, the more lines it wraps to).
+    static func minimumHeight(width: CGFloat, for b: Balloon, text: String, scale: CGFloat) -> CGFloat {
+        let border = b.borderWeight * scale, size = b.fontSize * scale
+        // The text area's width doesn't depend on the body's height.
+        let probe = CGRect(x: 0, y: 0, width: abs(width), height: 10_000)
+        let area = textArea(body: probe, shapeType: b.shapeType, borderWeight: border, fontSize: size)
+        let textHeight = textDrawRect(text, font: font(for: b, scale: scale), in: area,
+                                      alignment: b.alignment).height
+        // Undo textArea: padding, then (for an ellipse) the inscribed-rectangle inset.
+        var needed = textHeight + textPadding(borderWeight: border, fontSize: size)
+        if b.shapeType == .circle { needed /= 1 - 2 * ellipseInset }
+        return ceil(needed)
+    }
+
+    /// `r`, a body being resized, kept tall enough for `b`'s text at its new
+    /// width. The edge being dragged gives way; the other stays put
+    /// (`keepingTop`: the top edge; otherwise the bottom one). `r` may be
+    /// unstandardized, as a drag past the opposite edge leaves it.
+    static func holdingText(_ r: CGRect, for b: Balloon, keepingTop: Bool, scale: CGFloat) -> CGRect {
+        let minHeight = minimumHeight(width: r.size.width, for: b, text: b.text, scale: scale)
+        var bottom = r.origin.y, top = r.origin.y + r.size.height
+        if keepingTop { bottom = min(bottom, top - minHeight) }
+        else          { top = max(top, bottom + minHeight) }
+        return CGRect(x: r.origin.x, y: bottom, width: r.size.width, height: top - bottom)
+    }
+
+    static func textAttributes(font: NSFont, color: NSColor,
+                               alignment: BalloonTextAlignment = .center) -> [NSAttributedString.Key: Any] {
         let para = NSMutableParagraphStyle()
-        para.alignment = .center
+        para.alignment = alignment.nsAlignment
         para.lineBreakMode = .byWordWrapping
         return [.font: font, .foregroundColor: color, .paragraphStyle: para]
     }
 
     /// Where the text block is drawn: full text-area width, vertically centred.
     /// An empty balloon still reserves one line (that's where the caret goes).
-    static func textDrawRect(_ text: String, font: NSFont, in area: CGRect) -> CGRect {
+    static func textDrawRect(_ text: String, font: NSFont, in area: CGRect,
+                             alignment: BalloonTextAlignment = .center) -> CGRect {
         let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
         var h = lineHeight
         if !text.isEmpty {
-            let s = NSAttributedString(string: text, attributes: textAttributes(font: font, color: .black))
+            let s = NSAttributedString(string: text, attributes: textAttributes(font: font, color: .black,
+                                                                               alignment: alignment))
             h = max(lineHeight, ceil(s.boundingRect(
                 with: CGSize(width: area.width, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading]).height))
@@ -216,8 +283,9 @@ enum BalloonGeometry {
             let font = font(for: b, scale: scale)
             let area = textArea(body: r, shapeType: b.shapeType, borderWeight: border,
                                 fontSize: b.fontSize * scale)
-            let rect = textDrawRect(b.text, font: font, in: area)
-            NSAttributedString(string: b.text, attributes: textAttributes(font: font, color: b.textColor))
+            let rect = textDrawRect(b.text, font: font, in: area, alignment: b.alignment)
+            NSAttributedString(string: b.text, attributes: textAttributes(font: font, color: b.textColor,
+                                                                          alignment: b.alignment))
                 .draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
         }
 

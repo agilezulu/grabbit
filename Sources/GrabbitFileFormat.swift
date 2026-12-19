@@ -202,6 +202,8 @@ struct CodableBalloon: Codable {
     let opacity: Double
     /// Radians; left out when 0 (and missing in older sidecars).
     let rotation: Double?
+    /// Left out when centred (and missing in older sidecars).
+    let alignment: BalloonTextAlignment?
     init(_ b: Balloon) {
         id = b.id; zOrder = b.zOrder
         rect = CodableRect(b.rect); shapeType = CodableShapeType(b.shapeType)
@@ -212,6 +214,7 @@ struct CodableBalloon: Codable {
         borderColor = CodableColor(b.borderColor); fillColor = CodableColor(b.fillColor)
         opacity = Double(b.opacity)
         rotation = b.rotation == 0 ? nil : Double(b.rotation)
+        alignment = b.alignment == .center ? nil : b.alignment
     }
     var balloon: Balloon {
         Balloon(id: id, zOrder: zOrder, rect: rect.cgRect, shapeType: shapeType.shapeType,
@@ -219,7 +222,7 @@ struct CodableBalloon: Codable {
                 fontName: fontName, fontSize: CGFloat(fontSize), textColor: textColor.nsColor,
                 borderWeight: CGFloat(borderWeight), borderColor: borderColor.nsColor,
                 fillColor: fillColor.nsColor, opacity: CGFloat(opacity),
-                rotation: CGFloat(rotation ?? 0))
+                rotation: CGFloat(rotation ?? 0), alignment: alignment ?? .center)
     }
 }
 

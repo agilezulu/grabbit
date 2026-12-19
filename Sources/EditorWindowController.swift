@@ -121,6 +121,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     private var balloonStyleAtSelect: (id: UUID, style: BalloonStyle)?
     private var textStyleAtSelect:    (id: UUID, style: TextStyle)?
     private var balloonFontPopup:            NSPopUpButton!
+    private var balloonAlignmentPicker:      NSSegmentedControl!
     private var balloonFontSizeSlider:       NSSlider!;  private var balloonFontSizeLabel:       NSTextField!
     private var balloonTextColorWell:        NSColorWell!
     private var balloonBorderWeightSlider:   NSSlider!;  private var balloonBorderWeightLabel:   NSTextField!
@@ -549,6 +550,9 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         if let idx = Self.balloonFontNames.firstIndex(of: doc.balloonFontName) {
             balloonFontPopupLocal.selectItem(at: idx)
         }
+        let balloonAlignmentPickerLocal = makeTextAlignmentPicker()
+        balloonAlignmentPickerLocal.selectedSegment =
+            BalloonTextAlignment.allCases.firstIndex(of: doc.balloonAlignment) ?? 1
         let balloonFontSizeSliderLocal = sld(8, 72, Double(doc.balloonFontSize))
         let balloonFontSizeLabelLocal  = vlbl(fmt(doc.balloonFontSize))
         let balloonTextColorWellLocal  = well(doc.balloonTextColor)
@@ -594,6 +598,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
             stepNumberField: stepNumField,
             balloonShapePicker: balloonShapePickerLocal,
             balloonFontPopup: balloonFontPopupLocal,
+            balloonAlignmentPicker: balloonAlignmentPickerLocal,
             balloonFontSizeSlider: balloonFontSizeSliderLocal, balloonFontSizeLabel: balloonFontSizeLabelLocal,
             balloonTextColorWell: balloonTextColorWellLocal,
             balloonBorderWeightSlider: balloonBorderSliderLocal, balloonBorderWeightLabel: balloonBorderLabelLocal,
@@ -695,6 +700,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         balloonToolButton  = balloonBtn
         balloonShapePicker = balloonShapePickerLocal
         balloonFontPopup   = balloonFontPopupLocal
+        balloonAlignmentPicker = balloonAlignmentPickerLocal
         balloonFontSizeSlider = balloonFontSizeSliderLocal; balloonFontSizeLabel = balloonFontSizeLabelLocal
         balloonTextColorWell  = balloonTextColorWellLocal
         balloonBorderWeightSlider = balloonBorderSliderLocal; balloonBorderWeightLabel = balloonBorderLabelLocal
@@ -775,6 +781,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         balloonShapePicker.target        = self; balloonShapePicker.action        = #selector(balloonShapeChanged(_:))
         balloonFontPopup.target          = self; balloonFontPopup.action          = #selector(balloonFontChanged(_:))
         balloonFontSizeSlider.target     = self; balloonFontSizeSlider.action     = #selector(balloonFontSizeChanged(_:))
+        balloonAlignmentPicker.target    = self; balloonAlignmentPicker.action    = #selector(balloonAlignmentChanged(_:))
         balloonTextColorWell.target      = self; balloonTextColorWell.action      = #selector(colorPanelChanged)
         balloonBorderWeightSlider.target = self; balloonBorderWeightSlider.action = #selector(balloonBorderWeightChanged(_:))
         balloonBorderColorWell.target    = self; balloonBorderColorWell.action    = #selector(colorPanelChanged)
@@ -898,7 +905,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
                                      borderWeight: balloon?.borderWeight ?? d.balloonBorderWeight,
                                      borderColor: balloon?.borderColor ?? d.balloonBorderColor,
                                      fillColor: balloon?.fillColor ?? d.balloonFillColor,
-                                     opacity: balloon?.opacity ?? d.balloonOpacity)
+                                     opacity: balloon?.opacity ?? d.balloonOpacity,
+                                     alignment: balloon?.alignment ?? d.balloonAlignment)
         }
 
         // Selecting an arrow shows its settings; deselecting shows the defaults
@@ -1986,6 +1994,14 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         grabbitDocument.savePrefs()
     }
 
+    @objc private func balloonAlignmentChanged(_ picker: NSSegmentedControl) {
+        guard BalloonTextAlignment.allCases.indices.contains(picker.selectedSegment) else { return }
+        grabbitDocument.balloonAlignment = BalloonTextAlignment.allCases[picker.selectedSegment]
+        annotationOverlay.currentBalloonAlignment = grabbitDocument.balloonAlignment
+        annotationOverlay.updateSelectedBalloon(alignment: grabbitDocument.balloonAlignment)
+        grabbitDocument.savePrefs()
+    }
+
     @objc private func balloonFontSizeChanged(_ s: NSSlider) {
         grabbitDocument.balloonFontSize = CGFloat(s.doubleValue.rounded())
         balloonFontSizeLabel.stringValue = fmt(grabbitDocument.balloonFontSize)
@@ -2222,12 +2238,17 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         syncBalloonControls(shapeType: d.balloonShapeType, fontName: d.balloonFontName,
                             fontSize: d.balloonFontSize, textColor: d.balloonTextColor,
                             borderWeight: d.balloonBorderWeight, borderColor: d.balloonBorderColor,
-                            fillColor: d.balloonFillColor, opacity: d.balloonOpacity)
+                            fillColor: d.balloonFillColor, opacity: d.balloonOpacity,
+                            alignment: d.balloonAlignment)
 
         let targets = annotationOverlay.selectedBalloonIDs
         guard !targets.isEmpty else { return }
         for id in targets {
-            d.updateBalloon(id: id, shapeType: d.balloonShapeType, fontName: d.balloonFontName,
+            guard var b = d.balloons.first(where: { $0.id == id }) else { continue }
+            b.shapeType = d.balloonShapeType; b.fontName = d.balloonFontName
+            b.fontSize = d.balloonFontSize; b.borderWeight = d.balloonBorderWeight
+            d.updateBalloon(id: id, rect: annotationOverlay.bodyHoldingText(b),
+                            shapeType: d.balloonShapeType, fontName: d.balloonFontName,
                             fontSize: d.balloonFontSize, textColor: d.balloonTextColor,
                             borderWeight: d.balloonBorderWeight, borderColor: d.balloonBorderColor,
                             fillColor: d.balloonFillColor, opacity: d.balloonOpacity,
@@ -2239,9 +2260,10 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// Shows the given balloon settings in the sidebar controls.
     private func syncBalloonControls(shapeType: ShapeType, fontName: String, fontSize: CGFloat,
                                      textColor: NSColor, borderWeight: CGFloat, borderColor: NSColor,
-                                     fillColor: NSColor, opacity: CGFloat) {
+                                     fillColor: NSColor, opacity: CGFloat, alignment: BalloonTextAlignment) {
         balloonShapePicker.selectedSegment = shapeTypePickerOrder.firstIndex(of: shapeType) ?? 0
         if let idx = Self.balloonFontNames.firstIndex(of: fontName) { balloonFontPopup.selectItem(at: idx) }
+        balloonAlignmentPicker.selectedSegment = BalloonTextAlignment.allCases.firstIndex(of: alignment) ?? 1
         balloonFontSizeSlider.doubleValue     = Double(fontSize)
         balloonFontSizeLabel.stringValue      = fmt(fontSize)
         balloonTextColorWell.color            = textColor
@@ -2263,6 +2285,7 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         annotationOverlay.currentBalloonBorderColor  = doc.balloonBorderColor
         annotationOverlay.currentBalloonFillColor    = doc.balloonFillColor
         annotationOverlay.currentBalloonOpacity      = doc.balloonOpacity
+        annotationOverlay.currentBalloonAlignment    = doc.balloonAlignment
     }
 
     // MARK: - NSTextFieldDelegate
@@ -2428,7 +2451,8 @@ class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         syncBalloonControls(shapeType: doc.balloonShapeType, fontName: doc.balloonFontName,
                             fontSize: doc.balloonFontSize, textColor: doc.balloonTextColor,
                             borderWeight: doc.balloonBorderWeight, borderColor: doc.balloonBorderColor,
-                            fillColor: doc.balloonFillColor, opacity: doc.balloonOpacity)
+                            fillColor: doc.balloonFillColor, opacity: doc.balloonOpacity,
+                            alignment: doc.balloonAlignment)
     }
 
     /// Deactivates all toolbar/annotation tool buttons; called when switching entries.

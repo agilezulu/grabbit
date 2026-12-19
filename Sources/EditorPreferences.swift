@@ -36,6 +36,7 @@ enum Prefs {
     static let balloonBorderColor  = "grabbit.balloonBorderColor"
     static let balloonFillColor    = "grabbit.balloonFillColor"
     static let balloonOpacity      = "grabbit.balloonOpacity"
+    static let balloonAlignment    = "grabbit.balloonAlignment"
     static let shapeStyles         = "grabbit.shapeStyles"     // recent + pinned (JSON)
     static let balloonStyles       = "grabbit.balloonStyles"
     static let arrowStyles         = "grabbit.arrowStyles"
